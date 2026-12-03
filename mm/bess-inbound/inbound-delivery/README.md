@@ -1,5 +1,15 @@
 # 内向交货并整行收货
 
+命名：`NAME:ZCNMMR0029-BAPI-BATCH-BDC`。以后按这个名字找创建交货的 BAPI 和维护批次的 BDC。
+
+| 功能 | 在程序里的位置 |
+| --- | --- |
+| `BAPI_DELIVERYPROCESSING_EXEC` | 创建内向交货 |
+| `WS_DELIVERY_UPDATE` | 收货 |
+| `BAPI_BATCH_CHANGE` | 批次主数据的供应商批次 |
+| `frm_bdc_set_batch` | VL32N 维护批次 BDC，写 `LIPS-CHARG`、`LIPS-LICHN` |
+| `frm_bdc_post_gr` | VL32N 过账收货 BDC。`WS_DELIVERY_UPDATE` 没出凭证时才走 |
+
 报表 `ZCNMMR0029`。选择屏幕 `S_EBELN`。对采购订单创建内向交货，再过账收货。
 
 创建交货用 `BAPI_DELIVERYPROCESSING_EXEC`，收货用 `WS_DELIVERY_UPDATE`。结果记到 `ZCNMMT0061`。

@@ -7,7 +7,7 @@
 | 1 | 接收交货单 | `dn-receive` | 函数 `ZMM_BESS_CREATE_PO` |
 | 2 | 标准件创建采购订单 | `standard-po` | 报表 `ZCNMMR0028` 的 `D01`、`F01` |
 | 3 | 散件收货 | `loose-parts-gr` | Include `ZCNMMR0028_F02` |
-| 4 | 内向交货并整行收货 | `inbound-delivery` | 报表 `ZCNMMR0029` |
+| 4 | 内向交货 BAPI、收货、维护批次 BDC | `inbound-delivery` | 报表 `ZCNMMR0029`，命名 `NAME:ZCNMMR0029-BAPI-BATCH-BDC` |
 
 `PSPID_S` 里 `/` 后第一位是 `P` 的是大部件，走功能 2。没有 `/`，或 `/` 后第一位不是 `P`（例如 `K-0801/L001`）的是散件，走功能 3。
 

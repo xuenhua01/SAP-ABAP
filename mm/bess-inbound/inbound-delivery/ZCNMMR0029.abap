@@ -1,7 +1,12 @@
 *&---------------------------------------------------------------------*
 *& Report ZCNMMR0029
-*&---------------------------------------------------------------------*
-*&
+*& NAME:ZCNMMR0029-BAPI-BATCH-BDC
+*& 功能：
+*&   BAPI_DELIVERYPROCESSING_EXEC  创建内向交货
+*&   WS_DELIVERY_UPDATE            收货
+*&   BAPI_BATCH_CHANGE             批次主数据的供应商批次
+*&   frm_bdc_set_batch             VL32N 维护批次 BDC（LIPS-CHARG / LIPS-LICHN）
+*&   frm_bdc_post_gr               VL32N 过账收货 BDC
 *&---------------------------------------------------------------------*
 REPORT zcnmmr0029.
 
@@ -278,6 +283,7 @@ LOOP AT gt_ekpo INTO DATA(ls_ekpo).
 
     IF lt_request IS NOT INITIAL AND lv_sn_miss IS INITIAL.
 
+* NAME:ZCNMMR0029-BAPI-BATCH-BDC
 * >>> [NEW] 散件批次改由建单后 VL32N BDC 写，不再调 BAPI_BATCH_CREATE
 
       CALL FUNCTION 'BAPI_DELIVERYPROCESSING_EXEC'
@@ -1059,8 +1065,9 @@ FORM frm_lp_chg_batch USING pv_matnr TYPE matnr
 ENDFORM.
 *&---------------------------------------------------------------------*
 *& FORM FRM_BDC_SET_BATCH
+*& NAME:ZCNMMR0029-BAPI-BATCH-BDC
 *&---------------------------------------------------------------------*
-*& VL32N BDC：概览屏写 LIPS-CHARG(nn)/LIPS-LICHN(nn)，明细屏再写一次并带 HSDAT
+*& VL32N 维护批次 BDC：概览屏写 LIPS-CHARG(nn)/LIPS-LICHN(nn)
 *& 规则：CHARG=能源DN；LICHN=ZMATNR_PKG第3-7位+补零到10位的DN
 *& 屏号沿用本程序已有录屏 SAPMV50A 4104/1000/3000
 *&---------------------------------------------------------------------*
