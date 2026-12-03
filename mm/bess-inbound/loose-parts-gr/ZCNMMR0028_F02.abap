@@ -1127,7 +1127,7 @@ ENDFORM.
 *& 1) PSPID_S 按 / 拆：前=项目号，后=参考点
 *& 2) PROJ 外码精确转内部号，再 PRPS：PSPHI+工厂 → PSPNR
 *& 3) AFVC：PROJN+RFPNT → AUFPL
-*& 4) RESB：AUFPL+工厂 → STLNR
+*& 4) RESB：AUFPL+工厂+XLOEK<>X → STLNR
 *& 5) MAST：STLNR+工厂+STLAN=1 → MATNR
 *& 工厂=ZMMT0031-BUKRS_LY。PROJ-PSPID 用外码精确相等，PRPS-PSPHI 用内部号。
 *&---------------------------------------------------------------------*
@@ -1216,13 +1216,14 @@ FORM frm_lp_get_pkg_mat USING    pv_pspid TYPE zcnmmt0060-pspid_s
     RETURN.
   ENDIF.
 
-* Step 4：RESB-AUFPL = AUFPL 且工厂，输出 RESB-STLNR
+* Step 4：RESB-AUFPL = AUFPL 且工厂，且 RESB-XLOEK <> X，输出 RESB-STLNR
   LOOP AT lt_aufpl INTO lv_aufpl.
     SELECT stlnr
       FROM resb
       APPENDING TABLE lt_stlnr
      WHERE aufpl = lv_aufpl
        AND werks = lv_werks
+       AND xloek <> 'X'
        AND stlnr <> space.
   ENDLOOP.
   SORT lt_stlnr.
