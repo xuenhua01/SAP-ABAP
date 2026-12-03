@@ -1,12 +1,10 @@
 *&---------------------------------------------------------------------*
 *& Report ZCNMMR0029
-*& NAME:ZCNMMR0029-BAPI-BATCH-BDC
-*& 功能：
-*&   BAPI_DELIVERYPROCESSING_EXEC  创建内向交货
-*&   WS_DELIVERY_UPDATE            收货
-*&   BAPI_BATCH_CHANGE             批次主数据的供应商批次
-*&   frm_bdc_set_batch             VL32N 维护批次 BDC（LIPS-CHARG / LIPS-LICHN）
-*&   frm_bdc_post_gr               VL32N 过账收货 BDC
+*&---------------------------------------------------------------------*
+*& 大部件原逻辑：GN_DELIVERY_CREATE 创建整单，VL32N 写 HSDAT，VL32N WABU_T 收货。
+*& NAME:ZCNMMR0029-GN-DELIVERY-WABU
+*& 散件单独在 FRM_LP_PROCESS_PO：建单后 FRM_BDC_SET_BATCH 维护批次，再走同一套 HSDAT / WABU_T。
+*& NAME:ZCNMMR0029-BATCH-BDC
 *&---------------------------------------------------------------------*
 REPORT zcnmmr0029.
 
@@ -53,27 +51,19 @@ DATA:
   lv_mblnr   TYPE mblnr,
   lv_mjahr   TYPE mjahr,
   lv_zeile   TYPE zeile,
-  lv_message TYPE char200,
-  lv_sn_it   TYPE posnr,
-  lv_sn_lp   TYPE xfeld,
-  lv_sn_mat  TYPE matnr,
-  lv_sernp   TYPE marc-sernp,
-  lv_sn_miss TYPE xfeld,
-  lv_xchpf   TYPE marc-xchpf,
-  lv_charg   TYPE charg_d,
-  lv_lichn   TYPE lichn,
-  lv_line_lp TYPE xfeld.
+  lv_message TYPE char200.
 
 DATA:
-  lt_request TYPE TABLE OF bapideliciousrequest,
-  ls_request TYPE bapideliciousrequest,
-  lt_created TYPE TABLE OF bapideliciouscreateditems,
-  ls_created TYPE bapideliciouscreateditems,
-  lt_serial  TYPE TABLE OF bapiobdlvitmserno,
-  ls_serial  TYPE bapiobdlvitmserno,
-  lt_return  TYPE TABLE OF bapiret2,
-  ls_return  TYPE bapiret2,
-  lv_vbeln   TYPE vbeln_vl.
+  lt_request  TYPE TABLE OF bapideliciousrequest,
+  ls_request  TYPE bapideliciousrequest,
+  lt_created  TYPE TABLE OF bapideliciouscreateditems,
+  ls_created  TYPE bapideliciouscreateditems,
+  lt_serial   TYPE TABLE OF bapiobdlvitmserno,
+  ls_serial   TYPE bapiobdlvitmserno,
+  lt_return   TYPE TABLE OF bapiret2,
+  ls_return   TYPE bapiret2,
+  lv_vbeln    TYPE vbeln_vl,
+  lt_gn_sernr TYPE v50s_sern_t.
 
 DATA:
   ls_vbsk      TYPE vbsk,
@@ -84,8 +74,7 @@ DATA:
   lt_lips      TYPE TABLE OF lips,
   lt_vbls      TYPE TABLE OF vbls,
   lt_spe_vbfs  TYPE TABLE OF /spe/vbfs,
-  lv_vbeln_ibd TYPE vbeln_vl,
-  lv_fm_used   TYPE xfeld. " >>> [NEW] 本程序是否已调用过 WS_DELIVERY_UPDATE
+  lv_vbeln_ibd TYPE vbeln_vl.
 
 DATA:
   ls_vbkok LIKE vbkok,
@@ -119,41 +108,6 @@ SELECT *
   INTO TABLE gt_zcnmmt0060
  WHERE ebeln IN s_ebeln.
 
-* 散件 0060 往往没有 EBELN：再用 ZMATNR_PKG = SUBMI(转成 MATNR 内码) 补进来
-DATA: lv_pkg_60   TYPE zcnmmt0060-zmatnr_pkg,
-      lt_0060_pkg TYPE STANDARD TABLE OF zcnmmt0060,
-      ls_0060_pkg TYPE zcnmmt0060.
-SELECT ebeln,
-       submi
-  FROM ekko
-  INTO TABLE @DATA(lt_ekko_sub)
- WHERE ebeln IN @s_ebeln.
-LOOP AT lt_ekko_sub INTO DATA(ls_ekko_sub).
-  CHECK ls_ekko_sub-submi IS NOT INITIAL.
-  CLEAR lv_pkg_60.
-  REFRESH lt_0060_pkg.
-  lv_pkg_60 = ls_ekko_sub-submi.
-  CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
-    EXPORTING
-      input  = lv_pkg_60
-    IMPORTING
-      output = lv_pkg_60
-    EXCEPTIONS
-      OTHERS = 2.
-  SELECT *
-    FROM zcnmmt0060
-    INTO TABLE lt_0060_pkg
-   WHERE zmatnr_pkg = lv_pkg_60.
-  LOOP AT lt_0060_pkg INTO ls_0060_pkg.
-    READ TABLE gt_zcnmmt0060 TRANSPORTING NO FIELDS
-      WITH KEY vbeln = ls_0060_pkg-vbeln
-               posnr = ls_0060_pkg-posnr.
-    IF sy-subrc <> 0.
-      APPEND ls_0060_pkg TO gt_zcnmmt0060.
-    ENDIF.
-  ENDLOOP.
-ENDLOOP.
-
 DATA(lt_zcnmmt0060) = gt_zcnmmt0060.
 SORT lt_zcnmmt0060 BY vbeln ASCENDING
                       posnr ASCENDING.
@@ -170,428 +124,197 @@ lv_zdatum = sy-datum.
 lv_zuzeit = sy-uzeit.
 lv_zuname = sy-uname.
 
-LOOP AT gt_ekpo INTO DATA(ls_ekpo).
-  DATA(gs_ekpo) = ls_ekpo.
-  CLEAR:
-    lt_serial.
+DATA: lt_po TYPE STANDARD TABLE OF ebeln.
+LOOP AT gt_ekpo INTO DATA(ls_hdr).
+  COLLECT ls_hdr-ebeln INTO lt_po.
+ENDLOOP.
+SORT lt_po.
 
-  CLEAR ls_request .
-  ls_request-id                 = sy-tabix.
-  ls_request-document_type      = 'B'.       "B = Purchase Order 采购订单
-  ls_request-document_numb      = gs_ekpo-ebeln. "PO号 EBELN
-  ls_request-document_item      = gs_ekpo-ebelp.    "PO行 EBELP
-  ls_request-quantity_base__uom = gs_ekpo-menge.       "本次创建IBD数量（PO单位）
-  ls_request-plant              = gs_ekpo-werks.   "工厂
-  ls_request-stge_loc           = gs_ekpo-lgort.   "库存地点
-  ls_request-delivery_date      = sy-datum.    "交货日期
-* >>> [NEW] 散件只算好两个批次，建单不传 BATCH；建单后由 BDC 写入
-*     大部件仍走原建单（不传 BATCH）
-  CLEAR: lv_xchpf, lv_charg, lv_lichn, lv_line_lp.
-  PERFORM frm_lp_po_is_loose USING gs_ekpo-ebeln gs_ekpo-matnr
-                            CHANGING lv_line_lp.
-  IF lv_line_lp = 'X'.
-    PERFORM frm_lp_fill_batch USING gs_ekpo-ebeln gs_ekpo-matnr
-                              CHANGING lv_charg lv_lichn.
+* 散件采购订单整单拿开。下面的 LOOP 只处理大部件，创建和收货与生产机一致。
+DATA: lt_po_lp TYPE STANDARD TABLE OF ebeln,
+      lv_po_lp TYPE xfeld.
+PERFORM frm_lp_load_pkg.
+LOOP AT lt_po INTO DATA(lv_po_sep).
+  CLEAR lv_po_lp.
+  PERFORM frm_lp_po_any USING lv_po_sep CHANGING lv_po_lp.
+  IF lv_po_lp = 'X'.
+    APPEND lv_po_sep TO lt_po_lp.
   ENDIF.
-  APPEND ls_request TO lt_request.
+ENDLOOP.
+LOOP AT lt_po_lp INTO lv_po_sep.
+  DELETE lt_po WHERE table_line = lv_po_sep.
+  PERFORM frm_lp_process_po USING lv_po_sep.
+ENDLOOP.
+IF lt_po_lp IS NOT INITIAL.
+  PERFORM frm_lp_upd_0060.
+ENDIF.
 
-  AT END OF ebelp.
-* >>> [NEW] 每个 PO 行单独建 IBD/过账，先清掉上一行残留，避免第二张带着第一张的行
-    CLEAR:
-      lt_vbpok,
-      ls_vbpok,
-      lt_prott,
-      lv_error,
-      ls_vbkok,
-      gs_zcnmmt0061,
-      gs_alv,
-      lv_message.
-    LOOP AT gt_zcnmmt0060 INTO DATA(ls_zcnmmt0060)
-      WHERE ebeln = gs_ekpo-ebeln
-         OR ebeln IS INITIAL. "0060 尚未回写 PO 时按包取出的行
-*     散件：PSPID_S 有值且无 '/'，按物料对 PO 行；原 DN 仍用 POSNR
-      CLEAR: lv_sn_it, lv_sn_lp, lv_sn_mat.
-      lv_sn_it = ls_zcnmmt0060-posnr.
-      PERFORM frm_lp_is_loose USING ls_zcnmmt0060-pspid_s CHANGING lv_sn_lp.
-      IF lv_sn_lp = 'X'.
-        CLEAR lv_sn_it.
-        lv_sn_mat = ls_zcnmmt0060-matnr.
-        CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
-          EXPORTING
-            input  = lv_sn_mat
-          IMPORTING
-            output = lv_sn_mat
-          EXCEPTIONS
-            OTHERS = 2.
-        READ TABLE gt_ekpo ASSIGNING FIELD-SYMBOL(<fs_ek_sn>)
-          WITH KEY ebeln = gs_ekpo-ebeln
-                   matnr = lv_sn_mat.
-        IF sy-subrc = 0.
-          lv_sn_it = <fs_ek_sn>-ebelp.
-        ENDIF.
-      ENDIF.
-      IF lv_sn_lp = 'X' AND lv_sn_it IS INITIAL.
-        CONTINUE.
-      ENDIF.
-* >>> [NEW] 散件只把当前 PO 行的序列号传给本张 IBD
-      IF lv_sn_lp = 'X' AND lv_sn_it <> gs_ekpo-ebelp.
-        CONTINUE.
-      ENDIF.
-      LOOP AT gt_zcnmmt0060_i INTO DATA(ls_zcnmmt0060_i)
-        WHERE vbeln = ls_zcnmmt0060-vbeln
-          AND posnr = ls_zcnmmt0060-posnr.
+LOOP AT lt_po INTO DATA(lv_po).
+  CLEAR: lt_komdlgn, ls_komdlgn, lt_gn_sernr, gs_zcnmmt0061, gs_alv,
+         lt_vbfs, lt_vbls, lt_lips, lt_spe_vbfs,
+         lt_vbpok, lt_prott, ls_vbkok, ls_vbsk,
+         lv_vbeln_ibd, lv_message, lv_mblnr, lv_mjahr, lv_zeile.
+  gs_zcnmmt0061-ebeln  = lv_po.
+  gs_zcnmmt0061-zdatum = lv_zdatum.
+  gs_zcnmmt0061-zuzeit = lv_zuzeit.
+  gs_zcnmmt0061-zuname = lv_zuname.
+  gs_alv-ebeln         = lv_po.
 
-        CLEAR ls_serial.
-        ls_serial-ref_doc    = ls_zcnmmt0060-ebeln.    "PO号 EBELN
-        ls_serial-ref_doc_it = lv_sn_it.
-        ls_serial-serialno   = ls_zcnmmt0060_i-sernr.
+  LOOP AT gt_ekpo INTO DATA(ls_item) WHERE ebeln = lv_po.
+    CLEAR ls_komdlgn.
+    ls_komdlgn-mandt = sy-mandt.
+    ls_komdlgn-vgtyp = 'V'.
+    ls_komdlgn-lfart = 'ZP01'.          "内向交货单类型
+    ls_komdlgn-lfdat = sy-datum.        "交货日期
+    ls_komdlgn-wadat = sy-datum.        "交货日期
+    ls_komdlgn-kzazu = 'X'.             "合并交货单
+    ls_komdlgn-rfbel = ls_item-ebeln.   "参考凭证 = PO号
+    ls_komdlgn-rfpos = ls_item-ebelp.   "参考凭证项目 = PO行
+    ls_komdlgn-vgbel = ls_item-ebeln.
+    ls_komdlgn-vgpos = ls_item-ebelp.
+    ls_komdlgn-lifex = ls_item-ebeln.
+    ls_komdlgn-matnr = ls_item-matnr.
+    ls_komdlgn-werks = ls_item-werks.
+    ls_komdlgn-lgort = ls_item-lgort.
+    ls_komdlgn-lfimg = ls_item-menge.   "交货数量(PO单位)
+    ls_komdlgn-vrkme = ls_item-meins.   "单位
+    ls_komdlgn-meins = ls_item-meins.   "单位
+    ls_komdlgn-lifnr = ls_item-lifnr.
+    APPEND ls_komdlgn TO lt_komdlgn.
+  ENDLOOP.
 
-        APPEND ls_serial TO lt_serial.
-
-      ENDLOOP.
-
+  LOOP AT gt_zcnmmt0060 INTO DATA(ls_zcnmmt0060) WHERE ebeln = lv_po.
+    LOOP AT gt_zcnmmt0060_i INTO DATA(ls_zcnmmt0060_i)
+      WHERE vbeln = ls_zcnmmt0060-vbeln
+        AND posnr = ls_zcnmmt0060-posnr.
+      APPEND INITIAL LINE TO lt_gn_sernr ASSIGNING FIELD-SYMBOL(<fs_sernr>).
+      <fs_sernr>-sernr = ls_zcnmmt0060_i-sernr.
+      <fs_sernr>-rfbel = ls_zcnmmt0060-ebeln.   "PO号
+      <fs_sernr>-rfpos = ls_zcnmmt0060-posnr.   "PO行
     ENDLOOP.
-    gs_zcnmmt0061-ebeln  = gs_ekpo-ebeln.
-    gs_zcnmmt0061-ebelp  = gs_ekpo-ebelp.
-    gs_zcnmmt0061-zdatum = lv_zdatum.
-    gs_zcnmmt0061-zuzeit = lv_zuzeit.
-    gs_zcnmmt0061-zuname = lv_zuname.
+  ENDLOOP.
 
-    gs_alv-ebeln  = gs_ekpo-ebeln.
+  IF lt_komdlgn IS NOT INITIAL.
 
-* >>> [NEW] IBD 前：MARC-SERNP = Z001 且序列号入参为空则报错，不调 BAPI
-    CLEAR: lv_sernp, lv_sn_miss.
-    SELECT SINGLE sernp
-      FROM marc
-      INTO lv_sernp
-     WHERE matnr = gs_ekpo-matnr
-       AND werks = gs_ekpo-werks.
-    IF sy-subrc = 0 AND lv_sernp = 'Z001'.
-      LOOP AT lt_serial TRANSPORTING NO FIELDS
-        WHERE serialno IS NOT INITIAL.
-        EXIT.
-      ENDLOOP.
-      IF sy-subrc <> 0.
-        lv_sn_miss = 'X'.
-        lv_message = |物料{ gs_ekpo-matnr }为序列号管理，创建交货单时序列号不能为空|.
-        gs_zcnmmt0061-message = lv_message.
-        APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
-        gs_alv-message = lv_message.
-        APPEND gs_alv TO gt_alv.
-      ENDIF.
-    ENDIF.
+    ls_vbsk-ernam = sy-uname.
+    ls_vbsk-erdat = sy-datum.
+    ls_vbsk-uzeit = sy-uzeit.
+    CALL FUNCTION 'GN_DELIVERY_CREATE'
+      EXPORTING
+        vbsk_i        = ls_vbsk
+        no_commit     = 'X'
+        if_synchron   = ' '
+        if_no_deque   = 'X'
+        if_check_uom  = 'B'
+      IMPORTING
+        vbsk_e        = ls_vbsk
+      TABLES
+        xkomdlgn      = lt_komdlgn
+        xvbfs         = lt_vbfs
+        xvbls         = lt_vbls
+        xxlips        = lt_lips
+        it_gn_sernr   = lt_gn_sernr
+      EXCEPTIONS
+        error_message = 1
+        OTHERS        = 2.
 
-    IF lt_request IS NOT INITIAL AND lv_sn_miss IS INITIAL.
+    DATA(lv_subrc) = sy-subrc.
+    DATA lv_err TYPE char1.
+    CLEAR lv_err.
 
-* NAME:ZCNMMR0029-BAPI-BATCH-BDC
-* >>> [NEW] 散件批次改由建单后 VL32N BDC 写，不再调 BAPI_BATCH_CREATE
-
-      CALL FUNCTION 'BAPI_DELIVERYPROCESSING_EXEC'
-        TABLES
-          request        = lt_request
-          createditems   = lt_created
-          return         = lt_return
-          item_serial_no = lt_serial.
-
-      LOOP AT lt_return  INTO ls_return WHERE type CA  'IEAX'.
-        MESSAGE ID ls_return-id TYPE ls_return-type NUMBER ls_return-number
+*   失败判定：调用异常 或 无交货单创建(ls_vbsk-vbnum=0)，取 xvbfs 中的 A/E/X 消息
+    IF lv_subrc <> 0 OR ls_vbsk-vbnum IS INITIAL.
+      lv_err = 'X'.
+      LOOP AT lt_vbfs INTO DATA(ls_vbfs) WHERE msgty CA 'AEX'.
+        MESSAGE ID ls_vbfs-msgid TYPE 'S' NUMBER ls_vbfs-msgno
         INTO DATA(lv_msg)
-        WITH ls_return-message_v1 ls_return-message_v2 ls_return-message_v3 ls_return-message_v4.
+        WITH ls_vbfs-msgv1 ls_vbfs-msgv2 ls_vbfs-msgv3 ls_vbfs-msgv4.
         lv_message = |{ lv_message }/{ lv_msg }|.
       ENDLOOP.
+    ENDIF.
 
-      IF sy-subrc EQ 0.
-        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+    IF lv_err IS NOT INITIAL.
+      ROLLBACK WORK.
 
+      gs_zcnmmt0061-message = lv_message.
+      APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
+
+      gs_alv-message = lv_message.
+      APPEND gs_alv TO gt_alv.
+    ELSE.
+
+      CALL FUNCTION 'BAPI_TRANSACTION_COMMIT'
+        EXPORTING
+          wait = 'X'.
+
+      READ TABLE lt_vbls INTO DATA(ls_vbls) INDEX 1 .
+      IF sy-subrc = 0 .
+        lv_vbeln_ibd = ls_vbls-vbeln_lif.
+      ENDIF.
+
+      gs_zcnmmt0061-vbeln = lv_vbeln_ibd.
+      gs_alv-vbeln        = lv_vbeln_ibd.
+
+      " 1) 先 BDC 更新行项目生产日期(LIPS-HSDAT)
+      DATA: lv_bdc_err TYPE char1.
+      CLEAR: lv_bdc_err, lv_message.
+
+      PERFORM frm_bdc_update_hsdat USING lv_vbeln_ibd
+                                 CHANGING lv_bdc_err
+                                          lv_message.
+
+      " 2) HSDAT 更新成功后，再 BDC 运行 VL32N 收货过账(WABU_T = 全部过账)
+      IF lv_bdc_err IS INITIAL.
+        CLEAR lv_message.
+        PERFORM frm_bdc_post_gr USING lv_vbeln_ibd
+                              CHANGING lv_bdc_err
+                                       lv_message.
+      ENDIF.
+
+      IF lv_bdc_err IS NOT INITIAL.          " 过账失败
         gs_zcnmmt0061-message = lv_message.
         APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
 
         gs_alv-message = lv_message.
         APPEND gs_alv TO gt_alv.
-      ELSE.
 
-        CALL FUNCTION 'BAPI_TRANSACTION_COMMIT'
-          EXPORTING
-            wait = 'X'.
+      ELSE.                                  " 过账成功：回读物料凭证(EKBE)
+        CLEAR: lv_mblnr, lv_mjahr, lv_zeile.
 
-        READ TABLE lt_created INTO ls_created INDEX 1 .
-        IF sy-subrc = 0 .
-          lv_vbeln_ibd = ls_created-document_numb.
+        SELECT *
+          FROM ekbe
+          INTO TABLE @DATA(lt_ekbe)
+          WHERE ( bwart = 'Z07' OR bwart = '101' )
+            AND vbeln_st = @lv_vbeln_ibd.
+
+        SORT lt_ekbe BY belnr DESCENDING gjahr DESCENDING.
+        READ TABLE lt_ekbe INTO DATA(ls_ekbe) INDEX 1.
+        IF sy-subrc = 0.
+          lv_mblnr = ls_ekbe-belnr.
+          lv_mjahr = ls_ekbe-gjahr.
+          lv_zeile = ls_ekbe-buzei.
         ENDIF.
 
-        gs_zcnmmt0061-vbeln = lv_vbeln_ibd.
-        gs_alv-vbeln        = lv_vbeln_ibd.
+        gs_zcnmmt0061-mblnr = lv_mblnr.
+        gs_zcnmmt0061-mjahr = lv_mjahr.
+        gs_zcnmmt0061-zeile = lv_zeile.
+        APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
 
-* >>> [NEW] 散件专用：创建交货单之后 → VL32N BDC 写 CHARG/LICHN → 再收货
-*     大部件 lv_line_lp 为空，整段不执行，下面仍走原收货逻辑
-        DATA lv_bdc_err TYPE char1.
-        CLEAR lv_bdc_err.
-        IF lv_line_lp = 'X'.
-          PERFORM frm_lp_set_batch USING lv_vbeln_ibd
-                                         gs_ekpo-ebeln
-                                         gs_ekpo-matnr
-                                CHANGING lv_charg
-                                         lv_lichn
-                                         lv_bdc_err
-                                         lv_message.
-          IF lv_bdc_err IS NOT INITIAL.
-            gs_zcnmmt0061-message = lv_message.
-            APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
-            gs_alv-message = lv_message.
-            APPEND gs_alv TO gt_alv.
-          ELSE.
-            PERFORM frm_lp_chg_batch USING gs_ekpo-matnr
-                                           lv_charg
-                                           gs_ekpo-werks
-                                           lv_lichn.
-          ENDIF.
-        ENDIF.
-
-* >>> [NEW] 散件 BDC 失败则不再收货；大部件不受影响
-        IF lv_bdc_err IS INITIAL.
-        " 获取lips 数据
-        SELECT vbeln,
-               posnr,
-               matnr,
-               werks,
-               lgort,
-               lfimg,
-               meins,
-               charg,
-               vgbel,
-               vgpos
-          FROM lips
-          INTO TABLE @DATA(lt_lips_d)
-          WHERE vbeln = @lv_vbeln_ibd.
-
-        IF lt_lips_d IS NOT INITIAL .
-
-          LOOP AT lt_lips_d INTO DATA(ls_lisp_d).
-*            ls_item-material   = ls_lisp_d-matnr.    "物料
-*            ls_item-plant      = ls_lisp_d-werks.    "工厂
-*            ls_item-stge_loc   = ls_lisp_d-lgort.    "库存地点
-*            ls_item-move_type  = '101'.            "移动类型
-*            ls_item-mvt_ind    = 'B' .             "移动标识
-*            ls_item-spec_stock = 'Q' .             "特殊库存
-*            ls_item-entry_qnt  = ls_lisp_d-lfimg.    "收货数量
-*            ls_item-entry_uom  = ls_lisp_d-meins.    "基本单位
-*
-*            " 基于入库交货单
-*            ls_item-deliv_numb = ls_lisp_d-vbeln.    "IBD单号
-*            ls_item-deliv_item = ls_lisp_d-posnr.    "IBD行项目
-*
-*            " 如果IBD来源于采购订单，补充PO信息
-*            IF ls_lisp_d-vgbel IS NOT INITIAL.
-*              ls_item-po_number = ls_lisp_d-vgbel.
-*              ls_item-po_item   = ls_lisp_d-vgpos.
-*            ENDIF.
-*            APPEND ls_item TO lt_item.
-
-*           HEADER
-            ls_vbkok-vbeln_vl = ls_lisp_d-vbeln.
-            ls_vbkok-wabuc = 'X'.
-*           ITEM
-            ls_vbpok-vbeln_vl = ls_lisp_d-vbeln.    "IBD单号
-            ls_vbpok-posnr_vl = ls_lisp_d-posnr.    "IBD行项目
-            ls_vbpok-vbeln    = ls_lisp_d-vbeln.    "IBD单号
-            ls_vbpok-posnn    = ls_lisp_d-posnr.    "IBD行项目
-            ls_vbpok-matnr    = ls_lisp_d-matnr.    "物料
-            ls_vbpok-werks    = ls_lisp_d-werks.    "工厂
-            ls_vbpok-lfimg    = ls_lisp_d-lfimg.    "收货数量
-            ls_vbpok-meins    = ls_lisp_d-meins.    "基本单位
-            ls_vbpok-hsdat    = sy-datum.           "生产日期
-* >>> [NEW] 仅散件过账时带上两个批次；大部件不填
-            IF lv_line_lp = 'X'.
-              IF lv_charg IS NOT INITIAL.
-                ls_vbpok-charg = lv_charg.
-              ENDIF.
-              IF lv_lichn IS NOT INITIAL.
-                ls_vbpok-lichn = lv_lichn.
-              ENDIF.
-              ls_vbpok-spe_inb_itm_upd = 'X'.
-            ENDIF.
-            APPEND ls_vbpok TO lt_vbpok .
-            CLEAR ls_vbpok .
-          ENDLOOP.
-        ENDIF.
-
-        IF lt_vbpok IS NOT INITIAL.
-
-*          CALL FUNCTION 'BAPI_GOODSMVT_CREATE'
-*            EXPORTING
-*              goodsmvt_header  = ls_header
-*              goodsmvt_code    = ls_code
-*            IMPORTING
-*              materialdocument = lv_matdoc
-*              matdocumentyear  = lv_year
-*            TABLES
-*              goodsmvt_item    = lt_item
-*              return           = lt_return.
-          CALL FUNCTION 'WS_DELIVERY_UPDATE'
-            EXPORTING
-              vbkok_wa                  = ls_vbkok
-              update_picking            = 'X'
-              commit                    = 'X'
-              delivery                  = ls_vbkok-vbeln_vl
-            IMPORTING
-              ef_error_in_goods_issue_0 = lv_error
-            TABLES
-              prot                      = lt_prott
-              vbpok_tab                 = lt_vbpok
-            EXCEPTIONS
-              error_message             = 1
-              OTHERS                    = 2.
-          IF sy-subrc <> 0  OR lv_error = 'X'.   "过账失败
-
-            CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
-
-            CLEAR lv_message.
-            LOOP AT lt_prott INTO ls_prott WHERE msgty CA 'EA'.
-              MESSAGE ID ls_prott-msgid
-                   TYPE ls_prott-msgty
-                   NUMBER ls_prott-msgno
-                   WITH ls_prott-msgv1 ls_prott-msgv2
-                        ls_prott-msgv3 ls_prott-msgv4
-                   INTO DATA(lv_msg_1).
-              IF lv_message IS INITIAL.
-                lv_message = lv_msg_1.
-              ELSE.
-                lv_message = |{ lv_message };{ lv_msg_1 }|.
-              ENDIF.
-            ENDLOOP.
-            IF lv_message IS INITIAL.
-              lv_message = '过账失败'.
-            ENDIF.
-
-            gs_zcnmmt0061-message = lv_message.
-            APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
-
-            gs_alv-message = lv_message.
-            APPEND gs_alv TO gt_alv.
-
-          ELSE.
-* 获取物料凭证
-            CLEAR lv_mblnr.
-            IMPORT lv_mblnr FROM MEMORY ID 'BORGR_MATDOC'.
-
-            CALL FUNCTION 'BAPI_TRANSACTION_COMMIT'
-              EXPORTING
-                wait = 'X'.
-
-            WAIT UP TO 2 SECONDS.
-
-            IF lv_mblnr IS NOT INITIAL .
-              SELECT SINGLE *
-                FROM ekbe
-                INTO @DATA(ls_ekbe)
-               WHERE ( bwart = 'Z07' OR bwart = '101' )
-                 AND vbeln_st = @ls_vbkok-vbeln_vl
-                 AND belnr    = @lv_mblnr.
-              IF sy-subrc = 0 .
-                lv_mblnr = ls_ekbe-belnr .
-                lv_mjahr = ls_ekbe-gjahr .
-              ELSE.
-* >>> [NEW] 内存凭证不属于本交货单，作废后按交货单再查
-                CLEAR: lv_mblnr, lv_mjahr, lv_zeile.
-              ENDIF.
-            ENDIF.
-            IF lv_mblnr IS INITIAL.
-              SELECT  *
-              FROM ekbe
-              INTO TABLE  @DATA(lt_ekbe)
-              WHERE ( bwart = 'Z07' OR bwart = '101' )
-                AND vbeln_st = @ls_vbkok-vbeln_vl.
-
-              SORT lt_ekbe BY belnr DESCENDING gjahr DESCENDING .
-              READ TABLE lt_ekbe INTO ls_ekbe INDEX 1 .
-              IF sy-subrc = 0.
-                lv_mblnr = ls_ekbe-belnr .
-                lv_mjahr = ls_ekbe-gjahr .
-                lv_zeile = ls_ekbe-buzei .
-              ENDIF.
-            ENDIF.
-
-* >>> [NEW] 仅散件：函数未出凭证时再补 VL32N 过账；大部件不走
-            IF lv_mblnr IS INITIAL AND lv_line_lp = 'X'.
-              PERFORM frm_bdc_post_gr USING lv_vbeln_ibd
-                                     CHANGING lv_mblnr
-                                              lv_mjahr
-                                              lv_zeile
-                                              lv_message.
-            ENDIF.
-
-* >>> [NEW] 仅散件：过账接口成功但没有物料凭证按失败写；大部件仍按原逻辑回写
-            IF lv_mblnr IS INITIAL AND lv_line_lp = 'X'.
-              lv_message = |{ lv_message }过账未生成物料凭证|.
-              gs_zcnmmt0061-message = lv_message.
-              APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
-              gs_alv-message = lv_message.
-              APPEND gs_alv TO gt_alv.
-            ELSE.
-              IF lv_line_lp = 'X'.
-                PERFORM frm_lp_chg_batch USING gs_ekpo-matnr
-                                               lv_charg
-                                               gs_ekpo-werks
-                                               lv_lichn.
-              ENDIF.
-              gs_zcnmmt0061-mblnr = lv_mblnr.
-              gs_zcnmmt0061-mjahr = lv_mjahr.
-              gs_zcnmmt0061-zeile = lv_zeile.
-              APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
-              gs_alv-mblnr  = lv_mblnr.
-              gs_alv-mjahr  = lv_mjahr.
-              APPEND gs_alv TO gt_alv.
-            ENDIF.
-
-          ENDIF.
-
-        ENDIF.
-        ENDIF. " lv_bdc_err IS INITIAL：散件 BDC 失败跳过收货；大部件始终走这里
+        gs_alv-mblnr = lv_mblnr.
+        gs_alv-mjahr = lv_mjahr.
+        APPEND gs_alv TO gt_alv.
 
       ENDIF.
 
     ENDIF.
-    CLEAR:
-      lt_created,
-      lt_request,
-      lv_message,
-      lt_return,
-      ls_return,
-      lv_mblnr,
-      lv_zeile,
-      lv_mjahr,
-      lv_sernp,
-      lv_sn_miss,
-      lv_xchpf,
-      lv_charg,
-      lv_lichn,
-      lv_line_lp,
-* >>> [NEW] 行结束再清一次过账工作区
-      lt_vbpok,
-      ls_vbpok,
-      lt_prott,
-      lv_error,
-      ls_vbkok,
-      lv_bdc_err.
-    CLEAR:
-      ls_vbsk,
-      lt_komdlgn,
-      ls_komdlgn,
-      lt_vbfs,
-      lt_lips,
-      lt_vbls,
-      lt_spe_vbfs,
-      lv_vbeln_ibd.
-  ENDAT.
 
+  ENDIF.
 ENDLOOP.
 
 IF gt_zcnmmt0061 IS NOT INITIAL.
   MODIFY zcnmmt0061 FROM TABLE gt_zcnmmt0061.
+  COMMIT WORK AND WAIT.
 ENDIF.
-
-* >>> [NEW] 散件：029 失败把 0060 从 S 改成 E，成功保持 S
-PERFORM frm_lp_upd_0060.
 
 CLEAR:
 gs_layout.
@@ -632,7 +355,9 @@ FORM frm_lp_upd_0060.
     lv_matnr TYPE matnr,
     lv_pomt  TYPE matnr,
     lv_chg   TYPE xfeld,
-    lv_is_lp TYPE xfeld.
+    lv_is_lp TYPE xfeld,
+    lv_submi TYPE ekko-submi,
+    lv_pkg   TYPE matnr.
 
   CHECK gt_zcnmmt0060 IS NOT INITIAL.
   CHECK gt_zcnmmt0061 IS NOT INITIAL.
@@ -658,8 +383,29 @@ FORM frm_lp_upd_0060.
         output = lv_matnr
       EXCEPTIONS
         OTHERS = 2.
-    LOOP AT gt_zcnmmt0061 INTO DATA(ls_61)
-      WHERE ebeln = <fs_60>-ebeln.
+    LOOP AT gt_zcnmmt0061 INTO DATA(ls_61).
+      IF <fs_60>-ebeln IS NOT INITIAL AND ls_61-ebeln <> <fs_60>-ebeln.
+        CONTINUE.
+      ENDIF.
+      IF <fs_60>-ebeln IS INITIAL.
+        CLEAR: lv_submi, lv_pkg.
+        SELECT SINGLE submi
+          FROM ekko
+          INTO lv_submi
+         WHERE ebeln = ls_61-ebeln.
+        lv_pkg = lv_submi.
+        CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
+          EXPORTING
+            input  = lv_pkg
+          IMPORTING
+            output = lv_pkg
+          EXCEPTIONS
+            OTHERS = 2.
+        IF <fs_60>-zmatnr_pkg IS NOT INITIAL
+       AND lv_pkg <> <fs_60>-zmatnr_pkg.
+          CONTINUE.
+        ENDIF.
+      ENDIF.
       READ TABLE lt_ek INTO DATA(ls_ek)
         WITH KEY ebeln = ls_61-ebeln
                  ebelp = ls_61-ebelp.
@@ -1177,16 +923,64 @@ FORM frm_bdc_set_batch USING    uv_vbeln TYPE vbeln_vl
   ENDLOOP.
 
 ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& FORM FRM_BDC_POST_GR
+*&---------------------------------------------------------------------*
+*& 通过 BDC (VL32N) 对内向交货单执行收货过账 (WABU_T = 全部过账)
+*& NAME:ZCNMMR0029-GN-DELIVERY-WABU
+*&---------------------------------------------------------------------*
+FORM frm_bdc_post_gr USING    uv_vbeln   TYPE vbeln_vl
+                     CHANGING cv_err     TYPE char1
+                              cv_message TYPE char200.
+
+  DATA: lt_bdc    TYPE TABLE OF bdcdata,
+        lt_bdcmsg TYPE TABLE OF bdcmsgcoll,
+        ls_bdcmsg TYPE bdcmsgcoll,
+        lv_msgtxt TYPE char220,
+        lv_mode   TYPE ctu_mode,
+        lv_update TYPE ctu_update.
+
+* BDC 执行模式: N=后台静默; 更新方式: S=同步更新
+  lv_mode   = 'N'.
+  lv_update = 'S'.
+
+  CLEAR cv_err.
+  REFRESH: lt_bdc, lt_bdcmsg.
+
+  APPEND VALUE bdcdata( program = 'SAPMV50A' dynpro = '4104' dynbegin = 'X' ) TO lt_bdc.
+  APPEND VALUE bdcdata( fnam = 'LIKP-VBELN' fval = uv_vbeln ) TO lt_bdc.
+  APPEND VALUE bdcdata( fnam = 'BDC_OKCODE' fval = '=WABU_T' ) TO lt_bdc.
+
+  APPEND VALUE bdcdata( program = 'SAPMV50A' dynpro = '4104' dynbegin = 'X' ) TO lt_bdc.
+  APPEND VALUE bdcdata( fnam = 'BDC_OKCODE' fval = '/EBACK_T' ) TO lt_bdc.
+
+  CALL TRANSACTION 'VL32N' USING lt_bdc
+                          MODE lv_mode
+                          UPDATE lv_update
+                          MESSAGES INTO lt_bdcmsg.
+
+  LOOP AT lt_bdcmsg INTO ls_bdcmsg WHERE msgtyp CA 'AE'.
+    cv_err = 'X'.
+    MESSAGE ID ls_bdcmsg-msgid TYPE 'S' NUMBER ls_bdcmsg-msgnr
+            WITH ls_bdcmsg-msgv1 ls_bdcmsg-msgv2
+                 ls_bdcmsg-msgv3 ls_bdcmsg-msgv4
+            INTO lv_msgtxt.
+    cv_message = |{ cv_message }{ lv_msgtxt };|.
+  ENDLOOP.
+
+ENDFORM.
+
 *&---------------------------------------------------------------------*
 *& FORM FRM_BDC_UPDATE_HSDAT
 *&---------------------------------------------------------------------*
-*& 通过 BDC (VL32N) 更新内向交货单行项目生产日期 LIPS-HSDAT
+*& 通过 BDC (VL32N) 逐行进入明细维护生产日期(LIPS-HSDAT)，整单一次会话保存
+*& 依据 SHDB 录屏：4104/=ENT2 进单 → 1000/=IDET_T 定位行 → 3000/=T\02 → 3000//00 改 HSDAT → 3000/=BACK_T 返回 → 1000/=SICH_T 保存
+*& NAME:ZCNMMR0029-GN-DELIVERY-WABU
 *&---------------------------------------------------------------------*
-FORM frm_bdc_update_hsdat USING    uv_vbeln    TYPE vbeln_vl
-                                   uv_charg    TYPE charg_d
-                                   uv_lichn    TYPE lichn
-                          CHANGING cv_err      TYPE char1
-                                   cv_message  TYPE char200.
+FORM frm_bdc_update_hsdat USING    uv_vbeln   TYPE vbeln_vl
+                          CHANGING cv_err     TYPE char1
+                                   cv_message TYPE char200.
 
   DATA: lt_bdc    TYPE TABLE OF bdcdata,
         lt_bdcmsg TYPE TABLE OF bdcmsgcoll,
@@ -1204,6 +998,7 @@ FORM frm_bdc_update_hsdat USING    uv_vbeln    TYPE vbeln_vl
   CLEAR cv_err.
   REFRESH: lt_bdc, lt_bdcmsg, lt_posnr.
 
+* 取该交货单的全部行项目
   SELECT posnr
     FROM lips
     INTO TABLE lt_posnr
@@ -1253,63 +1048,9 @@ FORM frm_bdc_update_hsdat USING    uv_vbeln    TYPE vbeln_vl
                           UPDATE lv_update
                           MESSAGES INTO lt_bdcmsg.
 
-* BDC 结果检查：日期屏报供应商批次不当失败
+* BDC 结果检查：A/E 视为失败
   LOOP AT lt_bdcmsg INTO ls_bdcmsg WHERE msgtyp CA 'AE'.
-    MESSAGE ID ls_bdcmsg-msgid TYPE 'S' NUMBER ls_bdcmsg-msgnr
-            WITH ls_bdcmsg-msgv1 ls_bdcmsg-msgv2
-                 ls_bdcmsg-msgv3 ls_bdcmsg-msgv4
-            INTO lv_msgtxt.
-    IF lv_msgtxt CS '供应商批次'.
-      CONTINUE.
-    ENDIF.
     cv_err = 'X'.
-    cv_message = |{ cv_message }{ lv_msgtxt }|.
-  ENDLOOP.
-
-ENDFORM.
-*&---------------------------------------------------------------------*
-*& FORM FRM_BDC_POST_GR
-*&---------------------------------------------------------------------*
-*& >>> [NEW] VL32N 过账收货（WABU_T），与手工点按钮相同；仅当 WS_DELIVERY_UPDATE 未出凭证时调用
-*&---------------------------------------------------------------------*
-FORM frm_bdc_post_gr USING    uv_vbeln   TYPE vbeln_vl
-                     CHANGING cv_mblnr   TYPE mblnr
-                              cv_mjahr   TYPE mjahr
-                              cv_zeile   TYPE zeile
-                              cv_message TYPE char200.
-
-  DATA: lt_bdc    TYPE TABLE OF bdcdata,
-        lt_bdcmsg TYPE TABLE OF bdcmsgcoll,
-        ls_bdcmsg TYPE bdcmsgcoll,
-        lt_ekbe   TYPE STANDARD TABLE OF ekbe,
-        ls_ekbe   TYPE ekbe,
-        lv_msgtxt TYPE char220,
-        lv_mode   TYPE ctu_mode,
-        lv_update TYPE ctu_update.
-
-  IF uv_vbeln IS INITIAL.
-    RETURN.
-  ENDIF.
-
-  lv_mode   = 'N'.
-  lv_update = 'S'.
-
-* 初始屏：输入交货单回车
-  APPEND VALUE bdcdata( program = 'SAPMV50A' dynpro = '4104' dynbegin = 'X' ) TO lt_bdc.
-  APPEND VALUE bdcdata( fnam = 'BDC_CURSOR' fval = 'LIKP-VBELN' ) TO lt_bdc.
-  APPEND VALUE bdcdata( fnam = 'BDC_OKCODE' fval = '=ENT2' ) TO lt_bdc.
-  APPEND VALUE bdcdata( fnam = 'LIKP-VBELN' fval = uv_vbeln ) TO lt_bdc.
-
-* 概览屏：过账收货（与手工按钮同一 OKCODE）
-  APPEND VALUE bdcdata( program = 'SAPMV50A' dynpro = '1000' dynbegin = 'X' ) TO lt_bdc.
-  APPEND VALUE bdcdata( fnam = 'BDC_OKCODE' fval = '=WABU_T' ) TO lt_bdc.
-
-  CALL TRANSACTION 'VL32N' USING lt_bdc
-                          MODE lv_mode
-                          UPDATE lv_update
-                          MESSAGES INTO lt_bdcmsg.
-
-  LOOP AT lt_bdcmsg INTO ls_bdcmsg WHERE msgtyp CA 'AE'.
     MESSAGE ID ls_bdcmsg-msgid TYPE 'S' NUMBER ls_bdcmsg-msgnr
             WITH ls_bdcmsg-msgv1 ls_bdcmsg-msgv2
                  ls_bdcmsg-msgv3 ls_bdcmsg-msgv4
@@ -1317,22 +1058,339 @@ FORM frm_bdc_post_gr USING    uv_vbeln   TYPE vbeln_vl
     cv_message = |{ cv_message }{ lv_msgtxt };|.
   ENDLOOP.
 
-  WAIT UP TO 2 SECONDS.
+ENDFORM.
 
-  SELECT *
-    FROM ekbe
-    INTO TABLE lt_ekbe
-   WHERE ( bwart = 'Z07' OR bwart = '101' )
-     AND vbeln_st = uv_vbeln.
-  SORT lt_ekbe BY belnr DESCENDING gjahr DESCENDING.
-  READ TABLE lt_ekbe INTO ls_ekbe INDEX 1.
-  IF sy-subrc = 0.
-    cv_mblnr = ls_ekbe-belnr.
-    cv_mjahr = ls_ekbe-gjahr.
-    cv_zeile = ls_ekbe-buzei.
+*&---------------------------------------------------------------------*
+*& FORM FRM_LP_LOAD_PKG
+*&---------------------------------------------------------------------*
+*& 散件 0060 往往没有采购订单：按 ZMATNR_PKG = EKKO-SUBMI 补进行
+*& 只给散件用。大部件原查询仍是 EBELN IN S_EBELN。
+*&---------------------------------------------------------------------*
+FORM frm_lp_load_pkg.
+
+  DATA: lv_pkg_60   TYPE zcnmmt0060-zmatnr_pkg,
+        lt_0060_pkg TYPE STANDARD TABLE OF zcnmmt0060,
+        ls_0060_pkg TYPE zcnmmt0060,
+        lt_60_new   TYPE STANDARD TABLE OF zcnmmt0060,
+        lt_60_i     TYPE STANDARD TABLE OF zcnmmt0060_i.
+
+  SELECT ebeln,
+         submi
+    FROM ekko
+    INTO TABLE @DATA(lt_ekko_sub)
+   WHERE ebeln IN @s_ebeln.
+  LOOP AT lt_ekko_sub INTO DATA(ls_ekko_sub).
+    CHECK ls_ekko_sub-submi IS NOT INITIAL.
+    CLEAR lv_pkg_60.
+    REFRESH lt_0060_pkg.
+    lv_pkg_60 = ls_ekko_sub-submi.
+    CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
+      EXPORTING
+        input  = lv_pkg_60
+      IMPORTING
+        output = lv_pkg_60
+      EXCEPTIONS
+        OTHERS = 2.
+    SELECT *
+      FROM zcnmmt0060
+      INTO TABLE lt_0060_pkg
+     WHERE zmatnr_pkg = lv_pkg_60.
+    LOOP AT lt_0060_pkg INTO ls_0060_pkg.
+      READ TABLE gt_zcnmmt0060 TRANSPORTING NO FIELDS
+        WITH KEY vbeln = ls_0060_pkg-vbeln
+                 posnr = ls_0060_pkg-posnr.
+      IF sy-subrc <> 0.
+        APPEND ls_0060_pkg TO gt_zcnmmt0060.
+        APPEND ls_0060_pkg TO lt_60_new.
+      ENDIF.
+    ENDLOOP.
+  ENDLOOP.
+
+  IF lt_60_new IS INITIAL.
+    RETURN.
   ENDIF.
+  SELECT *
+    FROM zcnmmt0060_i
+    INTO TABLE lt_60_i
+     FOR ALL ENTRIES IN lt_60_new
+   WHERE vbeln = lt_60_new-vbeln
+     AND posnr = lt_60_new-posnr.
+  LOOP AT lt_60_i INTO DATA(ls_60_i).
+    READ TABLE gt_zcnmmt0060_i TRANSPORTING NO FIELDS
+      WITH KEY vbeln = ls_60_i-vbeln
+               posnr = ls_60_i-posnr
+               line  = ls_60_i-line.
+    IF sy-subrc <> 0.
+      APPEND ls_60_i TO gt_zcnmmt0060_i.
+    ENDIF.
+  ENDLOOP.
 
 ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& FORM FRM_LP_PO_ANY
+*&---------------------------------------------------------------------*
+*& 采购订单上只要有一行散件，整单改走 FRM_LP_PROCESS_PO
+*&---------------------------------------------------------------------*
+FORM frm_lp_po_any USING    pv_ebeln TYPE ebeln
+                   CHANGING cv_lp    TYPE xfeld.
+
+  CLEAR cv_lp.
+  LOOP AT gt_ekpo INTO DATA(ls_ekpo) WHERE ebeln = pv_ebeln.
+    PERFORM frm_lp_po_is_loose USING ls_ekpo-ebeln ls_ekpo-matnr
+                              CHANGING cv_lp.
+    IF cv_lp = 'X'.
+      RETURN.
+    ENDIF.
+  ENDLOOP.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& FORM FRM_LP_PROCESS_PO
+*&---------------------------------------------------------------------*
+*& 散件：每个采购订单行单独建内向交货。
+*& 顺序：GN_DELIVERY_CREATE → 维护批次 BDC → HSDAT → WABU_T 收货。
+*& NAME:ZCNMMR0029-BATCH-BDC
+*&---------------------------------------------------------------------*
+FORM frm_lp_process_po USING pv_ebeln TYPE ebeln.
+
+  DATA: ls_vbsk_l    TYPE vbsk,
+        lt_kom_l     TYPE TABLE OF komdlgn,
+        ls_kom_l     TYPE komdlgn,
+        lt_vbfs_l    TYPE TABLE OF vbfs,
+        lt_vbls_l    TYPE TABLE OF vbls,
+        lt_lips_l    TYPE TABLE OF lips,
+        lt_ser_l     TYPE v50s_sern_t,
+        lv_ibd       TYPE vbeln_vl,
+        lv_msg_l     TYPE char200,
+        lv_err_l     TYPE char1,
+        lv_subrc_l   TYPE sy-subrc,
+        lv_bdc_err   TYPE char1,
+        lv_line_lp   TYPE xfeld,
+        lv_charg     TYPE charg_d,
+        lv_lichn     TYPE lichn,
+        lv_mblnr_l   TYPE mblnr,
+        lv_mjahr_l   TYPE mjahr,
+        lv_zeile_l   TYPE zeile,
+        lv_mat       TYPE matnr,
+        lv_m60       TYPE matnr,
+        lv_is_lp     TYPE xfeld,
+        lv_pkg_po    TYPE matnr,
+        lv_submi     TYPE ekko-submi,
+        lt_ekbe      TYPE STANDARD TABLE OF ekbe,
+        ls_ekbe      TYPE ekbe.
+
+  LOOP AT gt_ekpo INTO DATA(ls_item) WHERE ebeln = pv_ebeln.
+    CLEAR: lv_line_lp, lt_kom_l, ls_kom_l, lt_ser_l, lt_vbfs_l, lt_vbls_l,
+           lt_lips_l, ls_vbsk_l, lv_ibd, lv_msg_l, lv_err_l, lv_bdc_err,
+           lv_charg, lv_lichn, lv_mblnr_l, lv_mjahr_l, lv_zeile_l,
+           gs_zcnmmt0061, gs_alv.
+
+    PERFORM frm_lp_po_is_loose USING ls_item-ebeln ls_item-matnr
+                              CHANGING lv_line_lp.
+
+    gs_zcnmmt0061-ebeln  = pv_ebeln.
+    gs_zcnmmt0061-ebelp  = ls_item-ebelp.
+    gs_zcnmmt0061-zdatum = lv_zdatum.
+    gs_zcnmmt0061-zuzeit = lv_zuzeit.
+    gs_zcnmmt0061-zuname = lv_zuname.
+    gs_alv-ebeln         = pv_ebeln.
+
+    CLEAR ls_kom_l.
+    ls_kom_l-mandt = sy-mandt.
+    ls_kom_l-vgtyp = 'V'.
+    ls_kom_l-lfart = 'ZP01'.
+    ls_kom_l-lfdat = sy-datum.
+    ls_kom_l-wadat = sy-datum.
+    ls_kom_l-kzazu = 'X'.
+    ls_kom_l-rfbel = ls_item-ebeln.
+    ls_kom_l-rfpos = ls_item-ebelp.
+    ls_kom_l-vgbel = ls_item-ebeln.
+    ls_kom_l-vgpos = ls_item-ebelp.
+    ls_kom_l-lifex = ls_item-ebeln.
+    ls_kom_l-matnr = ls_item-matnr.
+    ls_kom_l-werks = ls_item-werks.
+    ls_kom_l-lgort = ls_item-lgort.
+    ls_kom_l-lfimg = ls_item-menge.
+    ls_kom_l-vrkme = ls_item-meins.
+    ls_kom_l-meins = ls_item-meins.
+    ls_kom_l-lifnr = ls_item-lifnr.
+    APPEND ls_kom_l TO lt_kom_l.
+
+    lv_mat = ls_item-matnr.
+    CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
+      EXPORTING
+        input  = lv_mat
+      IMPORTING
+        output = lv_mat
+      EXCEPTIONS
+        OTHERS = 2.
+    CLEAR: lv_submi, lv_pkg_po.
+    SELECT SINGLE submi
+      FROM ekko
+      INTO lv_submi
+     WHERE ebeln = ls_item-ebeln.
+    lv_pkg_po = lv_submi.
+    CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
+      EXPORTING
+        input  = lv_pkg_po
+      IMPORTING
+        output = lv_pkg_po
+      EXCEPTIONS
+        OTHERS = 2.
+
+    LOOP AT gt_zcnmmt0060 INTO DATA(ls_60)
+      WHERE ebeln = pv_ebeln
+         OR ebeln IS INITIAL.
+      CHECK lv_line_lp = 'X'.
+      CLEAR lv_is_lp.
+      PERFORM frm_lp_is_loose USING ls_60-pspid_s CHANGING lv_is_lp.
+      CHECK lv_is_lp = 'X'.
+      IF lv_pkg_po IS NOT INITIAL
+     AND ls_60-zmatnr_pkg IS NOT INITIAL
+     AND ls_60-zmatnr_pkg <> lv_pkg_po.
+        CONTINUE.
+      ENDIF.
+      lv_m60 = ls_60-matnr.
+      CALL FUNCTION 'CONVERSION_EXIT_MATN1_INPUT'
+        EXPORTING
+          input  = lv_m60
+        IMPORTING
+          output = lv_m60
+        EXCEPTIONS
+          OTHERS = 2.
+      CHECK lv_m60 = lv_mat.
+      LOOP AT gt_zcnmmt0060_i INTO DATA(ls_60_i)
+        WHERE vbeln = ls_60-vbeln
+          AND posnr = ls_60-posnr.
+        APPEND INITIAL LINE TO lt_ser_l ASSIGNING FIELD-SYMBOL(<fs_ser>).
+        <fs_ser>-sernr = ls_60_i-sernr.
+        <fs_ser>-rfbel = ls_item-ebeln.
+        <fs_ser>-rfpos = ls_item-ebelp.
+      ENDLOOP.
+    ENDLOOP.
+
+    ls_vbsk_l-ernam = sy-uname.
+    ls_vbsk_l-erdat = sy-datum.
+    ls_vbsk_l-uzeit = sy-uzeit.
+    CALL FUNCTION 'GN_DELIVERY_CREATE'
+      EXPORTING
+        vbsk_i        = ls_vbsk_l
+        no_commit     = 'X'
+        if_synchron   = ' '
+        if_no_deque   = 'X'
+        if_check_uom  = 'B'
+      IMPORTING
+        vbsk_e        = ls_vbsk_l
+      TABLES
+        xkomdlgn      = lt_kom_l
+        xvbfs         = lt_vbfs_l
+        xvbls         = lt_vbls_l
+        xxlips        = lt_lips_l
+        it_gn_sernr   = lt_ser_l
+      EXCEPTIONS
+        error_message = 1
+        OTHERS        = 2.
+
+    lv_subrc_l = sy-subrc.
+    IF lv_subrc_l <> 0 OR ls_vbsk_l-vbnum IS INITIAL.
+      lv_err_l = 'X'.
+      LOOP AT lt_vbfs_l INTO DATA(ls_vbfs) WHERE msgty CA 'AEX'.
+        MESSAGE ID ls_vbfs-msgid TYPE 'S' NUMBER ls_vbfs-msgno
+          INTO DATA(lv_msg)
+          WITH ls_vbfs-msgv1 ls_vbfs-msgv2 ls_vbfs-msgv3 ls_vbfs-msgv4.
+        lv_msg_l = |{ lv_msg_l }/{ lv_msg }|.
+      ENDLOOP.
+    ENDIF.
+
+    IF lv_err_l = 'X'.
+      ROLLBACK WORK.
+      gs_zcnmmt0061-message = lv_msg_l.
+      APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
+      gs_alv-message = lv_msg_l.
+      APPEND gs_alv TO gt_alv.
+      CONTINUE.
+    ENDIF.
+
+    CALL FUNCTION 'BAPI_TRANSACTION_COMMIT'
+      EXPORTING
+        wait = 'X'.
+
+    READ TABLE lt_vbls_l INTO DATA(ls_vbls) INDEX 1.
+    IF sy-subrc = 0.
+      lv_ibd = ls_vbls-vbeln_lif.
+    ENDIF.
+    gs_zcnmmt0061-vbeln = lv_ibd.
+    gs_alv-vbeln        = lv_ibd.
+
+*   散件才写批次。大部件不进这个 FORM。
+    IF lv_line_lp = 'X'.
+      CLEAR lv_msg_l.
+      PERFORM frm_lp_set_batch USING lv_ibd
+                                     ls_item-ebeln
+                                     ls_item-matnr
+                            CHANGING lv_charg
+                                     lv_lichn
+                                     lv_bdc_err
+                                     lv_msg_l.
+      IF lv_bdc_err = 'X'.
+        gs_zcnmmt0061-message = lv_msg_l.
+        APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
+        gs_alv-message = lv_msg_l.
+        APPEND gs_alv TO gt_alv.
+        CONTINUE.
+      ENDIF.
+    ENDIF.
+
+    CLEAR: lv_bdc_err, lv_msg_l.
+    PERFORM frm_bdc_update_hsdat USING lv_ibd
+                              CHANGING lv_bdc_err
+                                       lv_msg_l.
+    IF lv_bdc_err = 'X' AND lv_msg_l CS '供应商批次'.
+      CLEAR: lv_bdc_err, lv_msg_l.
+    ENDIF.
+
+    IF lv_bdc_err IS INITIAL.
+      CLEAR lv_msg_l.
+      PERFORM frm_bdc_post_gr USING lv_ibd
+                           CHANGING lv_bdc_err
+                                    lv_msg_l.
+    ENDIF.
+
+    IF lv_bdc_err = 'X'.
+      gs_zcnmmt0061-message = lv_msg_l.
+      APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
+      gs_alv-message = lv_msg_l.
+      APPEND gs_alv TO gt_alv.
+      CONTINUE.
+    ENDIF.
+
+    REFRESH lt_ekbe.
+    CLEAR ls_ekbe.
+    SELECT *
+      FROM ekbe
+      INTO TABLE lt_ekbe
+      WHERE ( bwart = 'Z07' OR bwart = '101' )
+        AND vbeln_st = lv_ibd.
+    SORT lt_ekbe BY belnr DESCENDING gjahr DESCENDING.
+    READ TABLE lt_ekbe INTO ls_ekbe INDEX 1.
+    IF sy-subrc = 0.
+      lv_mblnr_l = ls_ekbe-belnr.
+      lv_mjahr_l = ls_ekbe-gjahr.
+      lv_zeile_l = ls_ekbe-buzei.
+    ENDIF.
+    gs_zcnmmt0061-mblnr = lv_mblnr_l.
+    gs_zcnmmt0061-mjahr = lv_mjahr_l.
+    gs_zcnmmt0061-zeile = lv_zeile_l.
+    APPEND gs_zcnmmt0061 TO gt_zcnmmt0061.
+    gs_alv-mblnr = lv_mblnr_l.
+    gs_alv-mjahr = lv_mjahr_l.
+    APPEND gs_alv TO gt_alv.
+  ENDLOOP.
+
+ENDFORM.
+
 *&---------------------------------------------------------------------*
 *& Form frm_lp_is_loose
 *&---------------------------------------------------------------------*
