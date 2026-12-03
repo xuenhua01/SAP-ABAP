@@ -546,7 +546,14 @@ FORM read_headers .
 
       PERFORM frm_wbs_by_rsnum USING gs_header-rsnum CHANGING gs_header-pspel.
 
-      IF ls_group-size > 1 AND gs_header-status2 <> '50'.
+*     日志已是 50：直接显示日志状态和订单，不再做创建前检查
+      IF gs_header-status2 = '50'.
+        APPEND gs_header TO gt_header.
+        CLEAR:ls_group,ls_zmmt0033_h,gs_header,ls_member.
+        CONTINUE.
+      ENDIF.
+
+      IF ls_group-size > 1.
         gs_header-status = 'E'.
         gs_header-msg    = '找到多个不同的预留号,禁止创建PO'.
         gs_header-flg    = 'X'.
