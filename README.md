@@ -4,6 +4,7 @@
 
 ## 目录
 
+- `yuanjing/`：远景项目（采购订单创建、发送、价格）。其余目录保持原位。
 - `mes/prodord-comp`：MES 生产订单组件更新。函数 `Z_CN_PP_PRODORD_COMP_UPDATE`，按报文插入或删除生产订单组件。
 - `mm/bess-inbound`：BESS 交货单入库。
   - `dn-receive`：接收交货单。函数 `ZMM_BESS_CREATE_PO`。
