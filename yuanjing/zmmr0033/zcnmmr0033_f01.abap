@@ -733,12 +733,11 @@ FORM frm_read_reservation  USING is_header TYPE ty_header.
     WHERE rsnum = @is_header-rsnum
     INTO TABLE @DATA(lt_resb).
 
-  IF lt_resb IS INITIAL.
+  READ TABLE lt_resb INTO DATA(ls_first) WITH KEY xloek = space.
+  IF sy-subrc <> 0.
     APPEND '原预留不存在' TO gt_errors.
     RETURN.
   ENDIF.
-
-  READ TABLE lt_resb INDEX 1 INTO DATA(ls_first).
 
 *  LOOP AT lt_resb INTO DATA(ls_resb).
 *    IF ls_resb-xloek = 'X'.
