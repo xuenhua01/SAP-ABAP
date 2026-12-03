@@ -546,7 +546,7 @@ FORM read_headers .
 
       PERFORM frm_wbs_by_rsnum USING gs_header-rsnum CHANGING gs_header-pspel.
 
-      IF ls_group-size > 1.
+      IF ls_group-size > 1 AND gs_header-status2 <> '50'.
         gs_header-status = 'E'.
         gs_header-msg    = '找到多个不同的预留号,禁止创建PO'.
         gs_header-flg    = 'X'.
