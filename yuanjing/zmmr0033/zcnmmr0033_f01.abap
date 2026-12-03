@@ -740,6 +740,19 @@ FORM frm_read_reservation  USING is_header TYPE ty_header.
 
   READ TABLE lt_resb INDEX 1 INTO DATA(ls_first).
 
+*  LOOP AT lt_resb INTO DATA(ls_resb).
+*    IF ls_resb-xloek = 'X'.
+*      APPEND |预留行{ ls_resb-rspos }已标记删除| TO gt_errors.
+*    ENDIF.
+*
+*    IF ls_resb-werks <> is_header-werks
+*       OR ls_resb-bdter <> ls_first-bdter
+*       OR ls_resb-pspel <> ls_first-pspel
+*       OR ls_resb-lgort <> ls_first-lgort.
+*      APPEND |预留行{ ls_resb-rspos }的工厂、日期、WBS或库位不一致| TO gt_errors.
+*    ENDIF.
+*  ENDLOOP.
+
   IF ls_first-bdter IS INITIAL.
     APPEND '预留需求日期为空' TO gt_errors.
     RETURN.
