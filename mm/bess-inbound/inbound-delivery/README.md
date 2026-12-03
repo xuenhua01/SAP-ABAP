@@ -1,10 +1,15 @@
 # 内向交货并整行收货
 
-报表 `ZCNMMR0029`。选择屏幕 `S_EBELN`。对采购订单创建内向交货，再过账收货，并用 `VL32N` 的 BDC 写行项目生产日期 `LIPS-HSDAT`。
+报表 `ZCNMMR0029`。选择屏幕 `S_EBELN`。对采购订单创建内向交货，再过账收货。
 
-创建交货用 `BAPI_DELIVERYPROCESSING_EXEC`，收货用 `WS_DELIVERY_UPDATE`。数量来自采购订单行，不使用交货单上的数量。结果记到 `ZCNMMT0061`。
+创建交货用 `BAPI_DELIVERYPROCESSING_EXEC`，收货用 `WS_DELIVERY_UPDATE`。结果记到 `ZCNMMT0061`。
 
-散件收货当前会 `SUBMIT` 这个报表。这个程序保持不动，收货数量的差异放在 `ZCNMMR0028_F02` 里处理。
+散件行在交货单创建之后、收货之前，用 VL32N BDC 写两个字段：
+
+- 批次 `LIPS-CHARG`：能源 DN，补前导零到 10 位。
+- 供应商批次 `LIPS-LICHN`：`ZMATNR_PKG` 外部号第 3 到第 7 位，接上这 10 位 DN。例如 `12345` + `0080001234` = `123450080001234`。
+
+0060 上没有采购订单时，用 `ZMATNR_PKG = EKKO-SUBMI` 找到对应行。大部件不进这段 BDC，仍按原来的创建交货和收货。
 
 ## 源码
 

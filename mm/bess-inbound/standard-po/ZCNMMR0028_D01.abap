@@ -24,9 +24,10 @@ TYPES:
     bukrs_ly TYPE zmmt0031-bukrs_ly,
     lgort    TYPE zmmt0031-lgort,
     zzhwxm   TYPE proj-zzhwxm,
-* >>> [NEW] Begin loose-parts fields. Standard rows leave PSPID_S with '/'.
-    status   TYPE zcnmmt0060-status,    "initial / 2 / S / E
-    pspid_s  TYPE zcnmmt0060-pspid_s,   "original incoming PSPID
+* >>> [NEW] Begin loose-parts fields. 散件=/后第一位不是P；大部件=/P；无/仍按散件。
+    status     TYPE zcnmmt0060-status,      "initial / 2 / S / E
+    pspid_s    TYPE zcnmmt0060-pspid_s,     "original incoming PSPID
+    zmatnr_pkg TYPE zcnmmt0060-zmatnr_pkg,  "散件包物料号（DE: MATNR）
 * >>> [NEW] End loose-parts fields.
     sel      TYPE char1,
   END OF typ_alv.
@@ -44,3 +45,15 @@ DATA:
   go_grid              TYPE REF TO cl_gui_alv_grid,
   gt_alv               TYPE STANDARD TABLE OF typ_alv,
   gs_alv               TYPE typ_alv.
+
+* >>> [NEW] 029 作业：先定义、COMMIT 0060 后再释放
+TYPES:
+  BEGIN OF typ_job,
+    jobname  TYPE tbtcjob-jobname,
+    jobcount TYPE tbtcjob-jobcount,
+    ebeln    TYPE ebeln,
+  END OF typ_job.
+
+DATA:
+  gt_job     TYPE STANDARD TABLE OF typ_job,
+  gt_lp_warn TYPE STANDARD TABLE OF zcnmmt0060. " >>> [NEW] ELIKZ=X 仍有可收数量，W 消息，029 成功后回写

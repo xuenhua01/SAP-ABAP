@@ -21,7 +21,8 @@ FORM frm_init_button .
     gs_fieldcat,
     gs_layout,
     gt_alv,
-    gs_alv.
+    gs_alv,
+    gt_job.
 ENDFORM.
 *&---------------------------------------------------------------------*
 *& Form frm_get_data
@@ -34,12 +35,7 @@ ENDFORM.
 FORM frm_get_data.
 
   DATA:
-    lt_zmmt0031_t001w TYPE STANDARD TABLE OF zmmt0031,
-    ls_t001w          TYPE t001w,
-    ls_0060           TYPE zcnmmt0060,
-    lv_bukrs          TYPE bukrs,
-    lv_tabix          TYPE sy-tabix,
-    lv_lp             TYPE xfeld.
+    lt_zmmt0031_t001w TYPE STANDARD TABLE OF zmmt0031.
 
   SELECT *
     FROM zmmt0031
@@ -59,56 +55,26 @@ FORM frm_get_data.
      WHERE werks = lt_zmmt0031_t001w-bukrs_ly.
   ENDIF.
 
-  SELECT SINGLE *
-    FROM t001w
-    INTO ls_t001w
-   WHERE werks = p_bukrs.
-  IF sy-subrc = 0.
-    lv_bukrs = ls_t001w-bwkey.
-    READ TABLE gt_t001w WITH KEY werks = p_bukrs TRANSPORTING NO FIELDS.
-    IF sy-subrc <> 0.
-      APPEND ls_t001w TO gt_t001w.
-    ENDIF.
-  ENDIF.
-
   SELECT *
     FROM zcnmmcp01
     INTO TABLE @gt_zcnmmcp01
    WHERE sele_func = 'ZMM0620'.
 
-* LP PSPID is package no. (EKKO-SUBMI), not project — do not require pspid IN s_proj
   IF sy-batch = 'X'.
     SELECT *
       FROM zcnmmt0060
       INTO TABLE gt_zcnmmt0060
      WHERE ( status = 'E' OR status = space )
+       AND pspid IN s_proj
        AND zdatum IN s_date.
   ELSE.
     SELECT *
       FROM zcnmmt0060
       INTO TABLE gt_zcnmmt0060
      WHERE status = p_status
+       AND pspid IN s_proj
        AND zdatum IN s_date.
   ENDIF.
-
-  LOOP AT gt_zcnmmt0060 INTO ls_0060.
-    lv_tabix = sy-tabix.
-    CLEAR lv_lp.
-    IF ls_0060-pspid_s IS NOT INITIAL AND ls_0060-pspid_s NS '/'.
-      lv_lp = 'X'.
-    ENDIF.
-    IF lv_lp = 'X'.
-      IF lv_bukrs IS NOT INITIAL
-         AND ls_0060-bukrs IS NOT INITIAL
-         AND ls_0060-bukrs <> lv_bukrs.
-        DELETE gt_zcnmmt0060 INDEX lv_tabix.
-      ENDIF.
-      CONTINUE.
-    ENDIF.
-    IF ls_0060-pspid NOT IN s_proj.
-      DELETE gt_zcnmmt0060 INDEX lv_tabix.
-    ENDIF.
-  ENDLOOP.
 
 ENDFORM.
 *&---------------------------------------------------------------------*
@@ -142,7 +108,7 @@ FORM frm_show_alv .
   gs_layout-cwidth_opt = abap_true.
   gs_layout-box_fname  = 'SEL'.
 
-* set_fieldcat1  'SEL'        '选择'.
+*  set_fieldcat1  'SEL'        '选择'.
   set_fieldcat1  'PSPID'      '项目号'.
   set_fieldcat1  'VBELN'      'DN'.
   set_fieldcat1  'POSNR'      '行项目'.
@@ -152,7 +118,7 @@ FORM frm_show_alv .
   set_fieldcat1  'BUKRS_LY'   '履约公司'.
   set_fieldcat1  'BUKRS_MY1'  '贸易公司1'.
   set_fieldcat1  'EBELN'      'PO'.
-* >>> [NEW] Begin loose-parts columns. Slash in PSPID_S = standard DN.
+* >>> [NEW] Begin loose-parts columns. /P=大部件，/后非P=散件。
   set_fieldcat1  'STATUS'  '状态'.
   set_fieldcat1  'PSPID_S' '原始PSPID'.
 * >>> [NEW] End loose-parts columns.
@@ -243,8 +209,7 @@ FORM frm_post.
     lv_message   TYPE char200,
     lv_zdatum    TYPE sy-datum,
     lv_zuzeit    TYPE sy-uzeit,
-    lv_zuname    TYPE sy-uname,
-    lrt_ebeln    TYPE RANGE OF ebeln.
+    lv_zuname    TYPE sy-uname.
   FIELD-SYMBOLS:
     <fs_zcnmmt0060> TYPE zcnmmt0060.
 
@@ -451,12 +416,7 @@ FORM frm_post.
           EXPORTING
             wait = 'X'.
 
-        CLEAR:
-          lrt_ebeln.
-
-        lrt_ebeln = VALUE #( ( sign = 'I' option = 'EQ' low = lv_po ) ).
-
-* JOB for ZCNMMR0029
+* JOB for ZCNMMR0029: 只定义作业、不释放
         PERFORM frm_job_create
           USING lv_po.
 
@@ -482,7 +442,11 @@ FORM frm_post.
     MODIFY zcnmmt0060 FROM TABLE gt_zcnmmt0060_update.
   ENDIF.
 
-* SEND MAIL
+  COMMIT WORK AND WAIT.
+  PERFORM frm_job_release.
+* >>> [NEW] 等 029 跑完再读 0060，散件异常才能进邮件
+  PERFORM frm_lp_wait_jobs.
+  PERFORM frm_lp_mail_after.
 
   READ TABLE gt_zcnmmt0060_update INTO gs_zcnmmt0060_update WITH KEY status = 'E' .
   IF sy-subrc = 0 .
@@ -501,17 +465,15 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 FORM frm_edit_data .
 
-* TAX CODE
-  SELECT bukrs,sele_key,value1
-  FROM zcnmmcp01 WHERE sele_func = 'ZMM0620'
- INTO TABLE @DATA(lt_auart) .
-  SORT lt_auart BY bukrs sele_key value1 .
+  DATA lv_is_lp TYPE xfeld.
 
   LOOP AT gt_zcnmmt0060 INTO DATA(ls_zcnmmt0060).
     CLEAR gs_alv.
     MOVE-CORRESPONDING ls_zcnmmt0060 TO gs_alv.
-* >>> [NEW] LP: PSPID_S is package no., not project. Skip ZMMT0031; still show on ALV for F02.
-    IF gs_alv-pspid_s IS NOT INITIAL AND gs_alv-pspid_s NS '/'.
+* >>> [NEW] 散件不走 ZMMT0031；大部件 /P 仍走项目拆分
+    CLEAR lv_is_lp.
+    PERFORM frm_lp_is_loose USING gs_alv-pspid_s CHANGING lv_is_lp.
+    IF lv_is_lp = 'X'.
       gs_alv-bukrs_ly = p_bukrs.
       IF sy-batch = 'X'.
         gs_alv-sel = 'X'.
@@ -527,9 +489,6 @@ FORM frm_edit_data .
     IF sy-subrc = 0.
       gs_alv-bukrs_ly  = ls_zmmt0031-bukrs_ly.
       gs_alv-lgort     = ls_zmmt0031-lgort.
-      IF sy-batch = 'X'.
-        gs_alv-sel = 'X'.
-      ENDIF.
       APPEND gs_alv TO gt_alv.
     ENDIF.
 
@@ -559,20 +518,24 @@ FORM frm_edit_data .
 
 
 ENDFORM.
-
+*&---------------------------------------------------------------------*
+*& Form frm_job_create
+*&---------------------------------------------------------------------*
+*& text
+*&---------------------------------------------------------------------*
+*&      --> LV_PO
+*&---------------------------------------------------------------------*
 FORM frm_job_create USING lv_po TYPE bapimepoheader-po_number.
 
-  DATA lrt_ebeln    TYPE RANGE OF ebeln.
-
   DATA:
-    lv_job_name TYPE tbtcjob-jobname VALUE 'ZCNMMR0028',
+    lv_job_name TYPE tbtcjob-jobname,
     lv_jobcount TYPE tbtcjob-jobcount,
     lv_report2  TYPE syrepid VALUE 'ZCNMMR0029',
     lt_selscr   TYPE TABLE OF rsparams,
-    ls_selscr   TYPE rsparams,
-    ls_startrec TYPE tbtcstrt,
-    lv_user     TYPE syuname.
+    ls_selscr   TYPE rsparams.
 
+* 作业名唯一化(含 PO 号)，便于 SM37 按 PO 追溯
+  CONCATENATE 'ZCNMMR0029_' lv_po INTO lv_job_name.
 * 获取唯一Jobcount
 
   CALL FUNCTION 'JOB_OPEN'
@@ -586,25 +549,118 @@ FORM frm_job_create USING lv_po TYPE bapimepoheader-po_number.
       username_missing = 3
       OTHERS           = 4.
 
-
   CLEAR ls_selscr .
   ls_selscr-selname = 'S_EBELN'.
   ls_selscr-sign    = 'I'.
   ls_selscr-option  = 'EQ'.
-  ls_selscr-low     =  |{ lv_po ALPHA = OUT }|.
+  ls_selscr-low     = |{ lv_po ALPHA = OUT }|.
   APPEND ls_selscr TO lt_selscr .
 
-* 提交job
+* 定义job(不释放)
   SUBMIT (lv_report2)
     WITH SELECTION-TABLE lt_selscr
     VIA JOB lv_job_name NUMBER lv_jobcount
     AND RETURN .
 
-  CALL FUNCTION 'JOB_CLOSE'
-    EXPORTING
-      jobname   = lv_job_name
-      jobcount  = lv_jobcount
-      strtimmed = abap_true.
+  APPEND VALUE #( jobname  = lv_job_name
+                  jobcount = lv_jobcount
+                  ebeln    = lv_po ) TO gt_job.
+
+ENDFORM.
+*&---------------------------------------------------------------------*
+*& Form frm_job_release
+*&---------------------------------------------------------------------*
+FORM frm_job_release.
+
+  DATA ls_job TYPE typ_job.
+
+  LOOP AT gt_job INTO ls_job.
+    CALL FUNCTION 'JOB_CLOSE'
+      EXPORTING
+        jobname   = ls_job-jobname
+        jobcount  = ls_job-jobcount
+        strtimmed = abap_true.
+  ENDLOOP.
+
+ENDFORM.
+*&---------------------------------------------------------------------*
+*& Form frm_lp_wait_jobs
+*&---------------------------------------------------------------------*
+FORM frm_lp_wait_jobs.
+
+  DATA:
+    ls_job TYPE typ_job,
+    lv_sta TYPE tbtco-status,
+    lv_n   TYPE i,
+    lv_run TYPE xfeld.
+
+  CHECK gt_job IS NOT INITIAL.
+
+  DO 90 TIMES.
+    lv_run = space.
+    LOOP AT gt_job INTO ls_job.
+      CLEAR lv_sta.
+      CALL FUNCTION 'BP_JOB_STATUS_GET'
+        EXPORTING
+          jobcount = ls_job-jobcount
+          jobname  = ls_job-jobname
+        IMPORTING
+          status   = lv_sta
+        EXCEPTIONS
+          OTHERS   = 1.
+      IF sy-subrc <> 0 OR lv_sta CA 'RSPY'.
+        lv_run = 'X'.
+      ENDIF.
+    ENDLOOP.
+    IF lv_run IS INITIAL.
+      EXIT.
+    ENDIF.
+    WAIT UP TO 2 SECONDS.
+    lv_n = lv_n + 1.
+  ENDDO.
+
+  CLEAR gt_job.
+
+ENDFORM.
+*&---------------------------------------------------------------------*
+*& Form frm_lp_mail_after
+*&---------------------------------------------------------------------*
+FORM frm_lp_mail_after.
+
+  DATA:
+    lt_key    TYPE STANDARD TABLE OF typ_alv,
+    lt_mail   TYPE STANDARD TABLE OF zcnmmt0060,
+    lv_key_lp TYPE xfeld.
+
+  lt_key = gt_alv.
+  DELETE lt_key WHERE sel = space.
+  LOOP AT lt_key INTO DATA(ls_key).
+    CLEAR lv_key_lp.
+    PERFORM frm_lp_is_loose USING ls_key-pspid_s CHANGING lv_key_lp.
+    IF lv_key_lp IS INITIAL.
+      DELETE lt_key.
+    ENDIF.
+  ENDLOOP.
+  IF lt_key IS INITIAL.
+    PERFORM frm_lp_send_mail TABLES gt_zcnmmt0060.
+    RETURN.
+  ENDIF.
+
+  SELECT *
+    FROM zcnmmt0060
+    INTO TABLE lt_mail
+     FOR ALL ENTRIES IN lt_key
+   WHERE vbeln = lt_key-vbeln
+     AND posnr = lt_key-posnr.
+
+  IF lt_mail IS INITIAL.
+    lt_mail = gt_zcnmmt0060.
+  ENDIF.
+
+* >>> [NEW] 029 成功会清 W，发信前补回；0061 失败也进附件，029 不发信
+  PERFORM frm_lp_restore_w CHANGING lt_mail.
+  PERFORM frm_lp_sync_0061 CHANGING lt_mail.
+  PERFORM frm_lp_send_mail TABLES lt_mail.
 
 ENDFORM.
 *&---------------------------------------------------------------------*

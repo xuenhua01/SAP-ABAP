@@ -9,6 +9,8 @@
 | 3 | 散件收货 | `loose-parts-gr` | Include `ZCNMMR0028_F02` |
 | 4 | 内向交货并整行收货 | `inbound-delivery` | 报表 `ZCNMMR0029` |
 
-`PSPID` 含 `/` 的是标准件，走功能 2。不含 `/` 的是散件包物料，走功能 3。散件用原始 `PSPID_S` 对 `EKKO-SUBMI` 找包采购订单。
+`PSPID_S` 里 `/` 后第一位是 `P` 的是大部件，走功能 2。没有 `/`，或 `/` 后第一位不是 `P`（例如 `K-0801/L001`）的是散件，走功能 3。
 
-当前散件收货调用 `ZCNMMR0029`，数量用采购订单行 `EKPO-MENGE`。按交货单数量收货的另一套 `F02` 只保存在 `loose-parts-gr`，顾问选定前不要激活。`ZCNMMR0029` 不改。
+散件包号在 `F02` 处理前写入 `ZCNMMT0060-ZMATNR_PKG`，再按这个包号对 `EKKO-SUBMI` 找采购订单。散件收货调用 `ZCNMMR0029`。`ZCNMMR0029` 在创建内向交货后，用 VL32N BDC 写批次和供应商批次，再收货。大部件不走这段 BDC。
+
+按交货单数量收货的另一套 `F02` 只保存在 `loose-parts-gr/ZCNMMR0028_F02_DN_QTY.abap`，不要激活。
