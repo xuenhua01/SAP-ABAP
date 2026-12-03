@@ -87,6 +87,8 @@ DATA:
 SELECT-OPTIONS:
   s_ebeln FOR ekpo-ebeln.
 
+START-OF-SELECTION.
+
 SELECT ekpo~ebeln,
        ekpo~ebelp,
        ekpo~menge,
