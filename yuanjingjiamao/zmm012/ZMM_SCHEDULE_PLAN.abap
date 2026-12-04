@@ -263,6 +263,60 @@ TYPES:   delps  TYPE delps,
          eqflag TYPE char1,
        END OF ty_logs_delete.
 
+* Begin of Addition-20251204-AEJP
+TYPES: BEGIN OF ty_aejp_ekko,
+         ebeln TYPE ebeln,
+         lifnr TYPE lifnr,
+         bsart TYPE bsart,
+         bukrs TYPE bukrs,
+       END OF ty_aejp_ekko.
+
+TYPES: BEGIN OF ty_aejp_ekpo,
+         ebeln TYPE ebeln,
+         ebelp TYPE ebelp,
+         werks TYPE werks_d,
+         lgort TYPE lgort_d,
+       END OF ty_aejp_ekpo.
+
+TYPES: BEGIN OF ty_lgort,
+         ebeln TYPE ekpo-ebeln,
+         ebelp TYPE ekpo-ebelp,
+         lgort TYPE ekpo-lgort,
+       END OF ty_lgort.
+
+TYPES: BEGIN OF ty_cfg,
+         bukrs  TYPE zcnmmcp01-bukrs,
+         value1 TYPE zcnmmcp01-value1,
+         value2 TYPE zcnmmcp01-value2,
+         value3 TYPE zcnmmcp01-value3,
+       END OF ty_cfg.
+
+TYPES: BEGIN OF ty_plm,
+         matnr   TYPE zmmt0010-matnr,
+         zwwjgbs TYPE zmmt0010-zwwjgbs,
+         zcsrq   TYPE zmmt0010-zcsrq,
+         zcssj   TYPE zmmt0010-zcssj,
+       END OF ty_plm.
+
+TYPES: BEGIN OF ty_trade,
+         zsapno       TYPE zmmt_trade_auto-zsapno,
+         zsap_line    TYPE zmmt_trade_auto-zsap_line,
+         zsapno_ly    TYPE zmmt_trade_auto-zsapno_ly,
+         zsap_line_ly TYPE zmmt_trade_auto-zsap_line_ly,
+         zcsrq        TYPE zmmt_trade_auto-zcsrq,
+         zcssj        TYPE zmmt_trade_auto-zcssj,
+       END OF ty_trade.
+
+TYPES: BEGIN OF ty_aejp_key,
+         src_ebeln TYPE ebeln,
+         src_ebelp TYPE ebelp,
+         ebeln     TYPE ebeln,
+         ebelp     TYPE ebelp,
+         zcsrq     TYPE char8,
+         zcssj     TYPE char6,
+       END OF ty_aejp_key.
+* End of Addition-20251204-AEJP
+
 DATA: gt_output1 TYPE TABLE OF ty_output1,
       gs_output1 TYPE ty_output1.
 
@@ -1696,6 +1750,9 @@ FORM frm_to_srm.
         lt_fixed   TYPE STANDARD TABLE OF eketkey.
 
   DATA lv_eindt TYPE datum.
+* Begin of Addition-20251204-AEJP
+  DATA lt_dh_send TYPE zsrmtt_dh_data.
+* End of Addition-20251204-AEJP
 
 * 已发布的版本不能重发
   IF gs_control-sent_ind = abap_true.
@@ -2083,7 +2140,7 @@ FORM frm_to_srm.
 
 * Begin of Addition-20251204-AEJP
 * 替换只改发出去的副本。写日志仍用原来的 lt_dh_data，库里的采购凭证还是当前 SA。
-  DATA(lt_dh_send) = lt_dh_data.
+  lt_dh_send = lt_dh_data.
   PERFORM frm_aejp_payload CHANGING lt_dh_send.
 * End of Addition-20251204-AEJP
   TRY.
@@ -2126,6 +2183,9 @@ FORM frm_logs TABLES it_fixed STRUCTURE eketkey
   DATA: lv_new TYPE abap_bool.
   DATA lt_dh_logs_temp TYPE TABLE OF zmmt_dh_logs.
   DATA ls_dh_logs_temp TYPE zmmt_dh_logs.
+* Begin of Addition-20251204-AEJP
+  DATA ls_aejp_log TYPE ty_output.
+* End of Addition-20251204-AEJP
 
   lv_zdate = sy-datum.
   lv_ztime = sy-uzeit.
@@ -2228,7 +2288,7 @@ FORM frm_logs TABLES it_fixed STRUCTURE eketkey
     <fs_log>-dsnam = ls_dh_data-mrpcplanname.
 * Begin of Addition-20251204-AEJP
 * 日志原来的采购凭证仍取当前 SA。对应关系另外写到新字段，后面复制出来的计划行一并带上。
-    READ TABLE gt_output INTO DATA(ls_aejp_log)
+    READ TABLE gt_output INTO ls_aejp_log
       WITH KEY ebeln = <fs_log>-ebeln
                ebelp = <fs_log>-ebelp.
     IF sy-subrc = 0.
@@ -2740,72 +2800,38 @@ FORM frm_aejp_prepare.
         lv_best_time TYPE zmmt0010-zcssj,
         lv_ekko_ok   TYPE char1,
         lv_ekpo_ok   TYPE char1,
-        lv_text      TYPE char40.
+        lv_text      TYPE char40,
+        lv_v1        TYPE string,
+        lv_v2        TYPE string,
+        lv_v3        TYPE string,
+        lv_src_ebeln TYPE ebeln,
+        lv_src_ebelp TYPE ebelp,
+        lv_ly_ebeln  TYPE ebeln,
+        lv_ly_ebelp  TYPE ebelp.
 
-  TYPES: BEGIN OF ty_aejp_ekko,
-           ebeln TYPE ebeln,
-           lifnr TYPE lifnr,
-           bsart TYPE bsart,
-           bukrs TYPE bukrs,
-         END OF ty_aejp_ekko.
-  TYPES: BEGIN OF ty_aejp_ekpo,
-           ebeln TYPE ebeln,
-           ebelp TYPE ebelp,
-           werks TYPE werks_d,
-           lgort TYPE lgort_d,
-         END OF ty_aejp_ekpo.
-  TYPES: BEGIN OF ty_lgort,
-           ebeln TYPE ekpo-ebeln,
-           ebelp TYPE ekpo-ebelp,
-           lgort TYPE ekpo-lgort,
-         END OF ty_lgort.
-  TYPES: BEGIN OF ty_cfg,
-           bukrs  TYPE zcnmmcp01-bukrs,
-           value1 TYPE zcnmmcp01-value1,
-           value2 TYPE zcnmmcp01-value2,
-           value3 TYPE zcnmmcp01-value3,
-         END OF ty_cfg.
-  TYPES: BEGIN OF ty_plm,
-           matnr   TYPE zmmt0010-matnr,
-           zwwjgbs TYPE zmmt0010-zwwjgbs,
-           zcsrq   TYPE zmmt0010-zcsrq,
-           zcssj   TYPE zmmt0010-zcssj,
-         END OF ty_plm.
-  TYPES: BEGIN OF ty_trade,
-           zsapno       TYPE zmmt_trade_auto-zsapno,
-           zsap_line    TYPE zmmt_trade_auto-zsap_line,
-           zsapno_ly    TYPE zmmt_trade_auto-zsapno_ly,
-           zsap_line_ly TYPE zmmt_trade_auto-zsap_line_ly,
-           zcsrq        TYPE zmmt_trade_auto-zcsrq,
-           zcssj        TYPE zmmt_trade_auto-zcssj,
-         END OF ty_trade.
-  TYPES: BEGIN OF ty_aejp_key,
-           src_ebeln TYPE ebeln,
-           src_ebelp TYPE ebelp,
-           ebeln     TYPE ebeln,
-           ebelp     TYPE ebelp,
-           zcsrq     TYPE char8,
-           zcssj     TYPE char6,
-         END OF ty_aejp_key.
-  DATA: lr_matnr TYPE RANGE OF matnr,
-        lr_sapno TYPE RANGE OF zmmt_trade_auto-zsapno,
-        lt_lgort TYPE STANDARD TABLE OF ty_lgort,
-        ls_lgort TYPE ty_lgort,
-        lt_cfg   TYPE STANDARD TABLE OF ty_cfg,
-        ls_cfg   TYPE ty_cfg,
-        lt_plm   TYPE STANDARD TABLE OF ty_plm,
-        ls_plm   TYPE ty_plm,
-        lt_trade TYPE STANDARD TABLE OF ty_trade,
-        ls_trade TYPE ty_trade,
+  DATA: lr_matnr     TYPE RANGE OF matnr,
+        lr_sapno     TYPE RANGE OF zmmt_trade_auto-zsapno,
+        lt_lgort     TYPE STANDARD TABLE OF ty_lgort,
+        ls_lgort     TYPE ty_lgort,
+        lt_cfg       TYPE STANDARD TABLE OF ty_cfg,
+        ls_cfg       TYPE ty_cfg,
+        lt_plm       TYPE STANDARD TABLE OF ty_plm,
+        ls_plm       TYPE ty_plm,
+        lt_trade     TYPE STANDARD TABLE OF ty_trade,
+        ls_trade     TYPE ty_trade,
         lt_ekko_aejp TYPE STANDARD TABLE OF ty_aejp_ekko,
         lt_ekpo_aejp TYPE STANDARD TABLE OF ty_aejp_ekpo,
         lt_aejp_key  TYPE STANDARD TABLE OF ty_aejp_key,
         lt_aejp_doc  TYPE STANDARD TABLE OF ty_aejp_key,
         ls_key       TYPE ty_aejp_key,
-        lv_src_ebeln TYPE ebeln,
-        lv_src_ebelp TYPE ebelp,
-        lv_ly_ebeln  TYPE ebeln,
-        lv_ly_ebelp  TYPE ebelp.
+        ls_out       TYPE ty_output,
+        ls_ekko      TYPE ty_ekko,
+        ls_po        TYPE ty_ekpo,
+        ls_ae_ekko   TYPE ty_aejp_ekko,
+        ls_ae_ekpo   TYPE ty_aejp_ekpo.
+
+  FIELD-SYMBOLS: <fs_lg>  LIKE LINE OF gt_output,
+                 <fs_out> LIKE LINE OF gt_output.
 
   IF s_lgort[] IS NOT INITIAL AND gt_output IS NOT INITIAL.
     SELECT ebeln, ebelp, lgort
@@ -2815,7 +2841,7 @@ FORM frm_aejp_prepare.
         AND ebelp = @gt_output-ebelp
       INTO CORRESPONDING FIELDS OF TABLE @lt_lgort.
     SORT lt_lgort BY ebeln ebelp.
-    LOOP AT gt_output ASSIGNING FIELD-SYMBOL(<fs_lg>).
+    LOOP AT gt_output ASSIGNING <fs_lg>.
       READ TABLE lt_lgort INTO ls_lgort
         WITH KEY ebeln = <fs_lg>-ebeln
                  ebelp = <fs_lg>-ebelp
@@ -2847,7 +2873,7 @@ FORM frm_aejp_prepare.
       AND sele_key  = 'WERKS'
     INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
 
-  LOOP AT gt_output INTO DATA(ls_out).
+  LOOP AT gt_output INTO ls_out.
     APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_out-matnr ) TO lr_matnr.
     CLEAR lv_text.
     lv_text = |{ ls_out-matnr ALPHA = OUT }|.
@@ -2922,7 +2948,7 @@ FORM frm_aejp_prepare.
     SORT lt_ekpo_aejp BY ebeln ebelp.
   ENDIF.
 
-  LOOP AT gt_output ASSIGNING FIELD-SYMBOL(<fs_out>).
+  LOOP AT gt_output ASSIGNING <fs_out>.
     CLEAR: lv_best_date, lv_best_time, <fs_out>-zwwjgbs.
     PERFORM frm_aejp_to_matnr USING <fs_out>-matnr CHANGING lv_matnr.
     LOOP AT lt_plm INTO ls_plm.
@@ -2949,13 +2975,13 @@ FORM frm_aejp_prepare.
     ENDIF.
 
     CLEAR: lv_bukrs, lv_bsart, <fs_out>-zcfg_hit, <fs_out>-aejp_found.
-    READ TABLE gt_ekko INTO DATA(ls_ekko)
+    READ TABLE gt_ekko INTO ls_ekko
       WITH TABLE KEY ebeln = <fs_out>-ebeln.
     IF sy-subrc = 0.
       lv_bukrs = ls_ekko-bukrs.
       lv_bsart = ls_ekko-bsart.
     ELSE.
-      READ TABLE gt_ekpo INTO DATA(ls_po)
+      READ TABLE gt_ekpo INTO ls_po
         WITH KEY ebeln = <fs_out>-ebeln
                  ebelp = <fs_out>-ebelp.
       IF sy-subrc = 0.
@@ -2965,9 +2991,9 @@ FORM frm_aejp_prepare.
     ENDIF.
 
     LOOP AT lt_cfg INTO ls_cfg WHERE bukrs = lv_bukrs.
-      DATA(lv_v1) = CONV string( ls_cfg-value1 ).
-      DATA(lv_v2) = CONV string( ls_cfg-value2 ).
-      DATA(lv_v3) = CONV string( ls_cfg-value3 ).
+      lv_v1 = CONV string( ls_cfg-value1 ).
+      lv_v2 = CONV string( ls_cfg-value2 ).
+      lv_v3 = CONV string( ls_cfg-value3 ).
       CONDENSE lv_v1 NO-GAPS.
       CONDENSE lv_v2 NO-GAPS.
       CONDENSE lv_v3 NO-GAPS.
@@ -2984,7 +3010,7 @@ FORM frm_aejp_prepare.
     <fs_out>-zaejp_ebeln = <fs_out>-aejp_ebeln.
     <fs_out>-zaejp_ebelp = <fs_out>-aejp_ebelp.
     CLEAR: lv_ekko_ok, lv_ekpo_ok.
-    READ TABLE lt_ekko_aejp INTO DATA(ls_ae_ekko)
+    READ TABLE lt_ekko_aejp INTO ls_ae_ekko
       WITH KEY ebeln = <fs_out>-aejp_ebeln
       BINARY SEARCH.
     IF sy-subrc = 0.
@@ -2993,7 +3019,7 @@ FORM frm_aejp_prepare.
       <fs_out>-aejp_bsart = ls_ae_ekko-bsart.
       <fs_out>-aejp_bukrs = ls_ae_ekko-bukrs.
     ENDIF.
-    READ TABLE lt_ekpo_aejp INTO DATA(ls_ae_ekpo)
+    READ TABLE lt_ekpo_aejp INTO ls_ae_ekpo
       WITH KEY ebeln = <fs_out>-aejp_ebeln
                ebelp = <fs_out>-aejp_ebelp
       BINARY SEARCH.
@@ -3020,8 +3046,11 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 FORM frm_aejp_payload CHANGING ct_dh_data TYPE zsrmtt_dh_data.
 
-  LOOP AT ct_dh_data ASSIGNING FIELD-SYMBOL(<fs_dh>).
-    READ TABLE gt_output INTO DATA(ls_output)
+  DATA ls_output TYPE ty_output.
+  FIELD-SYMBOLS <fs_dh> LIKE LINE OF ct_dh_data.
+
+  LOOP AT ct_dh_data ASSIGNING <fs_dh>.
+    READ TABLE gt_output INTO ls_output
       WITH KEY ebeln      = <fs_dh>-ponum
                ebelp      = <fs_dh>-polinenum
                zcfg_hit   = 'X'
