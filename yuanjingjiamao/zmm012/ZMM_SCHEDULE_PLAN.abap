@@ -264,19 +264,15 @@ TYPES:   delps  TYPE delps,
        END OF ty_logs_delete.
 
 * Begin of Addition-20251204-AEJP
-TYPES: BEGIN OF ty_aejp_ekko,
+TYPES: BEGIN OF ty_aejp_ek,
          ebeln TYPE ebeln,
+         ebelp TYPE ebelp,
          lifnr TYPE lifnr,
          bsart TYPE bsart,
          bukrs TYPE bukrs,
-       END OF ty_aejp_ekko.
-
-TYPES: BEGIN OF ty_aejp_ekpo,
-         ebeln TYPE ebeln,
-         ebelp TYPE ebelp,
          werks TYPE werks_d,
          lgort TYPE lgort_d,
-       END OF ty_aejp_ekpo.
+       END OF ty_aejp_ek.
 
 TYPES: BEGIN OF ty_lgort,
          ebeln TYPE ekpo-ebeln,
@@ -2819,16 +2815,14 @@ FORM frm_aejp_prepare.
         ls_plm       TYPE ty_plm,
         lt_trade     TYPE STANDARD TABLE OF ty_trade,
         ls_trade     TYPE ty_trade,
-        lt_ekko_aejp TYPE STANDARD TABLE OF ty_aejp_ekko,
-        lt_ekpo_aejp TYPE STANDARD TABLE OF ty_aejp_ekpo,
+        lt_aejp_ek   TYPE STANDARD TABLE OF ty_aejp_ek,
         lt_aejp_key  TYPE STANDARD TABLE OF ty_aejp_key,
         lt_aejp_doc  TYPE STANDARD TABLE OF ty_aejp_key,
         ls_key       TYPE ty_aejp_key,
         ls_out       TYPE ty_output,
         ls_ekko      TYPE ty_ekko,
         ls_po        TYPE ty_ekpo,
-        ls_ae_ekko   TYPE ty_aejp_ekko,
-        ls_ae_ekpo   TYPE ty_aejp_ekpo.
+        ls_ae_ek     TYPE ty_aejp_ek.
 
   FIELD-SYMBOLS: <fs_lg>  LIKE LINE OF gt_output,
                  <fs_out> LIKE LINE OF gt_output.
@@ -2934,19 +2928,15 @@ FORM frm_aejp_prepare.
   DELETE ADJACENT DUPLICATES FROM lt_aejp_doc COMPARING ebeln ebelp.
 
   IF lt_aejp_doc IS NOT INITIAL.
-    SELECT ebeln, lifnr, bsart, bukrs
-      FROM ekko
+    SELECT a~ebeln, a~ebelp, b~lifnr, b~bsart, b~bukrs, a~werks, a~lgort
+      FROM ekpo AS a
+      INNER JOIN ekko AS b
+        ON a~ebeln = b~ebeln
       FOR ALL ENTRIES IN @lt_aejp_doc
-      WHERE ebeln = @lt_aejp_doc-ebeln
-      INTO TABLE @lt_ekko_aejp.
-    SORT lt_ekko_aejp BY ebeln.
-    SELECT ebeln, ebelp, werks, lgort
-      FROM ekpo
-      FOR ALL ENTRIES IN @lt_aejp_doc
-      WHERE ebeln = @lt_aejp_doc-ebeln
-        AND ebelp = @lt_aejp_doc-ebelp
-      INTO TABLE @lt_ekpo_aejp.
-    SORT lt_ekpo_aejp BY ebeln ebelp.
+      WHERE a~ebeln = @lt_aejp_doc-ebeln
+        AND a~ebelp = @lt_aejp_doc-ebelp
+      INTO CORRESPONDING FIELDS OF TABLE @lt_aejp_ek.
+    SORT lt_aejp_ek BY ebeln ebelp.
   ENDIF.
 
   LOOP AT gt_output ASSIGNING <fs_out>.
@@ -3011,23 +3001,18 @@ FORM frm_aejp_prepare.
     <fs_out>-zaejp_ebeln = <fs_out>-aejp_ebeln.
     <fs_out>-zaejp_ebelp = <fs_out>-aejp_ebelp.
     CLEAR: lv_ekko_ok, lv_ekpo_ok.
-    READ TABLE lt_ekko_aejp INTO ls_ae_ekko
-      WITH KEY ebeln = <fs_out>-aejp_ebeln
-      BINARY SEARCH.
-    IF sy-subrc = 0.
-      lv_ekko_ok = 'X'.
-      <fs_out>-zaejp_lifnr = ls_ae_ekko-lifnr.
-      <fs_out>-aejp_bsart = ls_ae_ekko-bsart.
-      <fs_out>-aejp_bukrs = ls_ae_ekko-bukrs.
-    ENDIF.
-    READ TABLE lt_ekpo_aejp INTO ls_ae_ekpo
+    READ TABLE lt_aejp_ek INTO ls_ae_ek
       WITH KEY ebeln = <fs_out>-aejp_ebeln
                ebelp = <fs_out>-aejp_ebelp
       BINARY SEARCH.
     IF sy-subrc = 0.
+      lv_ekko_ok = 'X'.
       lv_ekpo_ok = 'X'.
-      <fs_out>-zaejp_werks = ls_ae_ekpo-werks.
-      <fs_out>-aejp_lgort = ls_ae_ekpo-lgort.
+      <fs_out>-zaejp_lifnr = ls_ae_ek-lifnr.
+      <fs_out>-aejp_bsart = ls_ae_ek-bsart.
+      <fs_out>-aejp_bukrs = ls_ae_ek-bukrs.
+      <fs_out>-zaejp_werks = ls_ae_ek-werks.
+      <fs_out>-aejp_lgort = ls_ae_ek-lgort.
     ENDIF.
     IF lv_ekko_ok = 'X' AND lv_ekpo_ok = 'X'
       AND <fs_out>-zaejp_lifnr IS NOT INITIAL

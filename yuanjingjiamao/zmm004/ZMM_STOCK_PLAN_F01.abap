@@ -1102,10 +1102,8 @@ FORM frm_aejp_prepare.
         lt_best    TYPE STANDARD TABLE OF ty_aejp_key,
         ls_key     TYPE ty_aejp_key,
         lt_ae_po   TYPE STANDARD TABLE OF ty_ekpo_ae,
-        lt_ae_ekko TYPE STANDARD TABLE OF ty_ekko_ae,
-        ls_ae_ekko TYPE ty_ekko_ae,
-        lt_ae_ekpo TYPE STANDARD TABLE OF ty_ekpo_ae,
-        ls_ae_ekpo TYPE ty_ekpo_ae,
+        lt_ae_ek   TYPE STANDARD TABLE OF ty_aejp_ek,
+        ls_ae_ek   TYPE ty_aejp_ek,
         lt_cfg     TYPE STANDARD TABLE OF ty_cfg,
         ls_cfg     TYPE ty_cfg,
         lt_plm     TYPE STANDARD TABLE OF ty_plm,
@@ -1347,19 +1345,15 @@ FORM frm_aejp_prepare.
     DELETE ADJACENT DUPLICATES FROM lt_ae_po COMPARING ebeln ebelp.
 
     IF lt_ae_po IS NOT INITIAL.
-      SELECT ebeln, lifnr, bsart, bukrs
-        FROM ekko
+      SELECT a~ebeln, a~ebelp, b~lifnr, b~bsart, b~bukrs, a~werks, a~lgort
+        FROM ekpo AS a
+        INNER JOIN ekko AS b
+          ON a~ebeln = b~ebeln
         FOR ALL ENTRIES IN @lt_ae_po
-        WHERE ebeln = @lt_ae_po-ebeln
-        INTO CORRESPONDING FIELDS OF TABLE @lt_ae_ekko.
-      SORT lt_ae_ekko BY ebeln.
-      SELECT ebeln, ebelp, werks, lgort
-        FROM ekpo
-        FOR ALL ENTRIES IN @lt_ae_po
-        WHERE ebeln = @lt_ae_po-ebeln
-          AND ebelp = @lt_ae_po-ebelp
-        INTO CORRESPONDING FIELDS OF TABLE @lt_ae_ekpo.
-      SORT lt_ae_ekpo BY ebeln ebelp.
+        WHERE a~ebeln = @lt_ae_po-ebeln
+          AND a~ebelp = @lt_ae_po-ebelp
+        INTO CORRESPONDING FIELDS OF TABLE @lt_ae_ek.
+      SORT lt_ae_ek BY ebeln ebelp.
     ENDIF.
 
     LOOP AT gt_grp ASSIGNING <fs_grp>.
@@ -1389,22 +1383,16 @@ FORM frm_aejp_prepare.
 
       CLEAR: lv_ekko_ok, lv_ekpo_ok, lv_lifnr_ae, lv_werks_ae.
       IF <fs_grp>-zae_ebeln IS NOT INITIAL.
-        CLEAR ls_ae_ekko.
-        READ TABLE lt_ae_ekko INTO ls_ae_ekko
-          WITH KEY ebeln = <fs_grp>-zae_ebeln
-          BINARY SEARCH.
-        IF sy-subrc = 0.
-          lv_ekko_ok = 'X'.
-          lv_lifnr_ae = ls_ae_ekko-lifnr.
-        ENDIF.
-        CLEAR ls_ae_ekpo.
-        READ TABLE lt_ae_ekpo INTO ls_ae_ekpo
+        CLEAR ls_ae_ek.
+        READ TABLE lt_ae_ek INTO ls_ae_ek
           WITH KEY ebeln = <fs_grp>-zae_ebeln
                    ebelp = <fs_grp>-zae_ebelp
           BINARY SEARCH.
         IF sy-subrc = 0.
+          lv_ekko_ok = 'X'.
           lv_ekpo_ok = 'X'.
-          lv_werks_ae = ls_ae_ekpo-werks.
+          lv_lifnr_ae = ls_ae_ek-lifnr.
+          lv_werks_ae = ls_ae_ek-werks.
         ENDIF.
       ENDIF.
 

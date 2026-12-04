@@ -58,6 +58,16 @@ TYPES: BEGIN OF ty_ekpo_ae,
          lgort TYPE lgort_d,
        END OF ty_ekpo_ae.
 
+TYPES: BEGIN OF ty_aejp_ek,
+         ebeln TYPE ebeln,
+         ebelp TYPE ebelp,
+         lifnr TYPE lifnr,
+         bsart TYPE bsart,
+         bukrs TYPE bukrs,
+         werks TYPE werks_d,
+         lgort TYPE lgort_d,
+       END OF ty_aejp_ek.
+
 TYPES: BEGIN OF ty_trade,
          zsapno       TYPE zmmt_trade_auto-zsapno,
          zsap_line    TYPE zmmt_trade_auto-zsap_line,
