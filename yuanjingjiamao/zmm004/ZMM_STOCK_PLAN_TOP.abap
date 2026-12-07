@@ -3,7 +3,10 @@
 *&---------------------------------------------------------------------*
 REPORT zmm_stock_plan MESSAGE-ID zmm.
 
-TABLES: zmmt_bh_sum,ekko.
+* Begin of Addition-20251204-AEJP
+*TABLES: zmmt_bh_sum,ekko.
+TABLES: zmmt_bh_sum, ekko, ekpo.
+* End of Addition-20251204-AEJP
 
 * 版本号控制
 DATA: BEGIN OF gs_control,
