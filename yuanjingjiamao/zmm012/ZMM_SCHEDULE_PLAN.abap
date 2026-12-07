@@ -369,7 +369,11 @@ SELECTION-SCREEN END OF BLOCK bk1.
 
 SELECTION-SCREEN BEGIN OF BLOCK bk2 WITH FRAME.
   PARAMETERS:
-    p_pub TYPE boolean RADIOBUTTON GROUP rd1 USER-COMMAND uc1,
+* Begin of Addition-20251204-AEJP
+*    p_pub TYPE boolean RADIOBUTTON GROUP rd1 USER-COMMAND uc1,
+* 第一次进屏幕时单选框看起来是发布，变量还是空的，库存地点会被藏住。
+    p_pub TYPE boolean RADIOBUTTON GROUP rd1 USER-COMMAND uc1 DEFAULT 'X',
+* End of Addition-20251204-AEJP
     p_qry TYPE boolean RADIOBUTTON GROUP rd1.
   SELECT-OPTIONS:
     s_werks FOR zmmt_dh_summary-werks ,    "change by alice 20240116
