@@ -1067,14 +1067,10 @@ FORM frm_aejp_prepare.
         ls_matnr   LIKE LINE OF lr_matnr,
         lr_ly      TYPE RANGE OF zmmt_trade_auto-zsapno_ly,
         ls_ly      LIKE LINE OF lr_ly,
-        lt_doc     TYPE STANDARD TABLE OF ty_ekko_ae,
-        ls_doc     TYPE ty_ekko_ae,
         lt_po_key  TYPE STANDARD TABLE OF ty_ekpo_ae,
         ls_po_key  TYPE ty_ekpo_ae,
-        lt_ekko    TYPE STANDARD TABLE OF ty_ekko_ae,
-        ls_ekko    TYPE ty_ekko_ae,
-        lt_ekpo    TYPE STANDARD TABLE OF ty_ekpo_ae,
-        ls_ekpo    TYPE ty_ekpo_ae,
+        lt_ek      TYPE STANDARD TABLE OF ty_aejp_ek,
+        ls_ek      TYPE ty_aejp_ek,
         lt_trade   TYPE STANDARD TABLE OF ty_trade,
         ls_trade   TYPE ty_trade,
         lt_aejp_key TYPE STANDARD TABLE OF ty_aejp_key,
@@ -1098,65 +1094,52 @@ FORM frm_aejp_prepare.
 
   CLEAR gt_grp.
 
-* 采购订单和计划协议：凭证号查 EKKO，凭证号加行号查 EKPO。
+* 抬头和行一次取出。供应商、凭证类型、公司在抬头，工厂和库存地点在行上。
   LOOP AT gt_src INTO ls_src WHERE src_kind = 'PO'.
     IF ls_src-ebeln IS NOT INITIAL.
-      CLEAR ls_doc.
-      ls_doc-ebeln = ls_src-ebeln.
-      APPEND ls_doc TO lt_doc.
       CLEAR ls_po_key.
       ls_po_key-ebeln = ls_src-ebeln.
       ls_po_key-ebelp = ls_src-ebelp.
       APPEND ls_po_key TO lt_po_key.
     ENDIF.
   ENDLOOP.
-  SORT lt_doc BY ebeln.
-  DELETE ADJACENT DUPLICATES FROM lt_doc COMPARING ebeln.
   SORT lt_po_key BY ebeln ebelp.
   DELETE ADJACENT DUPLICATES FROM lt_po_key COMPARING ebeln ebelp.
 
-* 抬头取供应商、凭证类型、公司。行项目取工厂、库存地点。
-  IF lt_doc IS NOT INITIAL.
-    SELECT ebeln, lifnr, bsart, bukrs
-      FROM ekko
-      FOR ALL ENTRIES IN @lt_doc
-      WHERE ebeln = @lt_doc-ebeln
-      INTO CORRESPONDING FIELDS OF TABLE @lt_ekko.
-    SORT lt_ekko BY ebeln.
-  ENDIF.
-
   IF lt_po_key IS NOT INITIAL.
-    SELECT ebeln, ebelp, werks, lgort
-      FROM ekpo
+    SELECT a~ebeln, a~ebelp, b~lifnr, b~bsart, b~bukrs, a~werks, a~lgort
+      FROM ekpo AS a
+      INNER JOIN ekko AS b
+        ON a~ebeln = b~ebeln
       FOR ALL ENTRIES IN @lt_po_key
-      WHERE ebeln = @lt_po_key-ebeln
-        AND ebelp = @lt_po_key-ebelp
-      INTO CORRESPONDING FIELDS OF TABLE @lt_ekpo.
-    SORT lt_ekpo BY ebeln ebelp.
+      WHERE a~ebeln = @lt_po_key-ebeln
+        AND a~ebelp = @lt_po_key-ebelp
+      INTO CORRESPONDING FIELDS OF TABLE @lt_ek.
+    SORT lt_ek BY ebeln ebelp.
   ENDIF.
 
 * 只认采购计划协议，凭证类型 ZLP。采购订单留在原取数里，不进这张对照。
-* 同一物料、供应商、工厂只留一张、一个行号。多出来时按凭证号、行号取第一张。
   LOOP AT gt_src INTO ls_src WHERE src_kind = 'PO'.
-    CLEAR ls_ekko.
-    READ TABLE lt_ekko INTO ls_ekko
+    CLEAR ls_ek.
+    READ TABLE lt_ek INTO ls_ek
       WITH KEY ebeln = ls_src-ebeln
+               ebelp = ls_src-ebelp
       BINARY SEARCH.
     CHECK sy-subrc = 0.
 * 原程序勾选采购计划协议时，取数范围就是 ZLP。这里沿用，说明书未单写此类型。
-    CHECK ls_ekko-bsart = 'ZLP'.
+    CHECK ls_ek-bsart = 'ZLP'.
     CLEAR ls_grp.
     ls_grp-matnr = ls_src-matnr.
     ls_grp-lifnr = ls_src-lifnr.
     ls_grp-werks = ls_src-werks.
     ls_grp-zjp_ebeln = ls_src-ebeln.
     ls_grp-zjp_ebelp = ls_src-ebelp.
-    ls_grp-zjp_bsart = ls_ekko-bsart.
-    ls_grp-bukrs = ls_ekko-bukrs.
+    ls_grp-zjp_bsart = ls_ek-bsart.
+    ls_grp-bukrs = ls_ek-bukrs.
+    ls_grp-zlgort = ls_ek-lgort.
     APPEND ls_grp TO gt_grp.
   ENDLOOP.
-  SORT gt_grp BY matnr lifnr werks zjp_ebeln zjp_ebelp.
-  DELETE ADJACENT DUPLICATES FROM gt_grp COMPARING matnr lifnr werks.
+  SORT gt_grp BY matnr lifnr werks.
 
   IF gt_grp IS NOT INITIAL.
 * 配置：功能 ZMM0720，键 WERKS，记录号 00000001。后面按公司代码再对工厂、类型、委外 1。
@@ -1359,15 +1342,6 @@ FORM frm_aejp_prepare.
         <fs_grp>-zaejp_ok = 'X'.
       ENDIF.
 
-* 库存地点只用日本计划协议行上的。申请和订单不参与。
-      CLEAR ls_ekpo.
-      READ TABLE lt_ekpo INTO ls_ekpo
-        WITH KEY ebeln = <fs_grp>-zjp_ebeln
-                 ebelp = <fs_grp>-zjp_ebelp
-        BINARY SEARCH.
-      IF sy-subrc = 0.
-        <fs_grp>-zlgort = ls_ekpo-lgort.
-      ENDIF.
     ENDLOOP.
   ENDIF.
 
