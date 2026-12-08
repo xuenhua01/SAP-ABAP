@@ -2809,8 +2809,7 @@ FORM frm_aejp_prepare.
         lv_ly_ebeln  TYPE ebeln,
         lv_ly_ebelp  TYPE ebelp.
 
-  DATA: lr_bukrs     TYPE RANGE OF bukrs,
-        lr_matnr     TYPE RANGE OF matnr,
+  DATA: lr_matnr     TYPE RANGE OF matnr,
         lr_sapno     TYPE RANGE OF zmmt_trade_auto-zsapno,
         lt_lgort     TYPE STANDARD TABLE OF ty_lgort,
         ls_lgort     TYPE ty_lgort,
@@ -2866,18 +2865,11 @@ FORM frm_aejp_prepare.
   CHECK gt_output IS NOT INITIAL.
 
 * 配置对上才走新发送。涂绿不看这张表。
-* 公司代码用选择屏幕上的工厂，到 T001W 取出对应公司。
-  SELECT 'I' AS sign, 'EQ' AS option, bukrs AS low
-    FROM t001w
-    WHERE werks IN @s_werks
-    INTO TABLE @lr_bukrs.
-  SORT lr_bukrs BY low.
-  DELETE ADJACENT DUPLICATES FROM lr_bukrs COMPARING low.
-
+* 公司代码直接用选择屏幕工厂。
   SELECT bukrs, value1, value2, value3
     FROM zcnmmcp01
 *    WHERE sele_func = 'ZMM0720'
-    WHERE bukrs IN @lr_bukrs
+    WHERE bukrs IN @s_werks
       AND sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
 *      AND rec_no    = '00000001'
