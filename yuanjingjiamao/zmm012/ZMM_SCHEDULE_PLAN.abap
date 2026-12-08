@@ -2869,7 +2869,8 @@ FORM frm_aejp_prepare.
     FROM zcnmmcp01
     WHERE sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
-      AND rec_no    = '00000001'
+*      AND rec_no    = '00000001'
+      AND rec_no    = '1'
     INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
 
   LOOP AT gt_output INTO ls_out.

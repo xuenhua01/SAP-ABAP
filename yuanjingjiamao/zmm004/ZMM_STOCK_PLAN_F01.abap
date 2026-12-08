@@ -1147,7 +1147,8 @@ FORM frm_aejp_prepare.
       FROM zcnmmcp01
       WHERE sele_func = 'ZMM0720'
         AND sele_key  = 'WERKS'
-        AND rec_no    = '00000001'
+*        AND rec_no    = '00000001'
+        AND rec_no    = '1'
       INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
 
 * 物料和日本 SA 各准备内部号、外部号两套，表里两种存法都能对上。
