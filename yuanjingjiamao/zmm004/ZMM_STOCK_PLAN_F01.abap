@@ -687,12 +687,31 @@ FORM send_srm.
         lv_fdnam_sap TYPE name_feld.
 * Begin of Addition-20251204-AEJP
   DATA lt_plan_send TYPE zsrmtt_plan_data.
+  DATA: lv_ww1   TYPE char1,
+        lv_blank TYPE char1.
 * End of Addition-20251204-AEJP
   IF gs_control-sent_ind = 'X' .
     cl_demo_output=>display_text(
        '版本已发布' ).
     EXIT.
   ENDIF.
+
+* Begin of Addition-20251204-AEJP
+* 勾选行里委外标识 1 和空白不能一起发。
+  CLEAR: lv_ww1, lv_blank.
+  LOOP AT gt_new_ver INTO DATA(ls_ww) WHERE zversion = gs_control-new_ver
+                                       AND c_box = 'X'.
+    IF ls_ww-zwwjgbs = '1'.
+      lv_ww1 = 'X'.
+    ELSE.
+      lv_blank = 'X'.
+    ENDIF.
+  ENDLOOP.
+  IF lv_ww1 = 'X' AND lv_blank = 'X'.
+    MESSAGE '委外物料和非委外物料不能同时发送SRM，请分开选中' TYPE 'S' DISPLAY LIKE 'E'.
+    LEAVE SCREEN.
+  ENDIF.
+* End of Addition-20251204-AEJP
 
 * 准备计划数据
   LOOP AT gt_new_ver INTO DATA(ls_new) WHERE zversion = gs_control-new_ver
