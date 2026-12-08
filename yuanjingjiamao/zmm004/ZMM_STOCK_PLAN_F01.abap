@@ -185,22 +185,8 @@ FORM get_data.
   ENDLOOP.
 
 * Begin of Addition-20251204-AEJP
-* 原 SELECT 不改。这里只把已经取到的凭证号留住，后面用来认计划协议。
+* 原 SELECT 不改。只留下采购凭证，后面认计划协议。采购申请不参与。
   CLEAR gt_src.
-  LOOP AT lt_eban INTO ls_eban.
-    CLEAR ls_src.
-    ls_src-src_kind = 'PR'.
-    ls_src-ebeln = ls_eban-banfn.
-    ls_src-ebelp = ls_eban-bnfpo.
-    ls_src-matnr = ls_eban-matnr.
-    ls_src-werks = ls_eban-werks.
-    IF ls_eban-lifnr IS NOT INITIAL.
-      ls_src-lifnr = ls_eban-lifnr.
-    ELSE.
-      ls_src-lifnr = ls_eban-flief.
-    ENDIF.
-    APPEND ls_src TO gt_src.
-  ENDLOOP.
   LOOP AT lt_po INTO ls_po.
     CLEAR ls_src.
     ls_src-src_kind = 'PO'.
@@ -1052,7 +1038,7 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 *& 生成支取数之后：按物料、供应商、工厂认一张日本计划协议，
 *& 再反查对端生产 SA。两张都写进 gt_detail。涂绿只落在 9001。
-*& 库存地点用日本 SA 的库存地点，没有再用本组第一张凭证的库存地点。
+*& 库存地点只用日本计划协议行上的库存地点。
 *&---------------------------------------------------------------------*
 FORM frm_aejp_prepare.
 
@@ -1070,7 +1056,6 @@ FORM frm_aejp_prepare.
         lv_v1        TYPE char100,
         lv_v2        TYPE char100,
         lv_v3        TYPE char100,
-        lv_lgort     TYPE ekpo-lgort,
         lv_lifnr_ae  TYPE lifnr,
         lv_werks_ae  TYPE werks_d,
         lv_jp_ebeln  TYPE ebeln,
@@ -1086,16 +1071,10 @@ FORM frm_aejp_prepare.
         ls_doc     TYPE ty_ekko_ae,
         lt_po_key  TYPE STANDARD TABLE OF ty_ekpo_ae,
         ls_po_key  TYPE ty_ekpo_ae,
-        lt_pr_key  TYPE STANDARD TABLE OF ty_eban_lg,
-        ls_pr_key  TYPE ty_eban_lg,
         lt_ekko    TYPE STANDARD TABLE OF ty_ekko_ae,
         ls_ekko    TYPE ty_ekko_ae,
         lt_ekpo    TYPE STANDARD TABLE OF ty_ekpo_ae,
         ls_ekpo    TYPE ty_ekpo_ae,
-        lt_eban    TYPE STANDARD TABLE OF ty_eban_lg,
-        ls_eban    TYPE ty_eban_lg,
-        lt_lg_first TYPE STANDARD TABLE OF ty_grp,
-        ls_lg_first TYPE ty_grp,
         lt_trade   TYPE STANDARD TABLE OF ty_trade,
         ls_trade   TYPE ty_trade,
         lt_aejp_key TYPE STANDARD TABLE OF ty_aejp_key,
@@ -1136,19 +1115,7 @@ FORM frm_aejp_prepare.
   SORT lt_po_key BY ebeln ebelp.
   DELETE ADJACENT DUPLICATES FROM lt_po_key COMPARING ebeln ebelp.
 
-* 采购申请只取号，后面读 EBAN 的库存地点。申请不参与认计划协议。
-  LOOP AT gt_src INTO ls_src WHERE src_kind = 'PR'.
-    IF ls_src-ebeln IS NOT INITIAL.
-      CLEAR ls_pr_key.
-      ls_pr_key-banfn = ls_src-ebeln.
-      ls_pr_key-bnfpo = ls_src-ebelp.
-      APPEND ls_pr_key TO lt_pr_key.
-    ENDIF.
-  ENDLOOP.
-  SORT lt_pr_key BY banfn bnfpo.
-  DELETE ADJACENT DUPLICATES FROM lt_pr_key COMPARING banfn bnfpo.
-
-* 抬头取供应商、凭证类型、公司。行项目取工厂、库存地点。申请只取库存地点。
+* 抬头取供应商、凭证类型、公司。行项目取工厂、库存地点。
   IF lt_doc IS NOT INITIAL.
     SELECT ebeln, lifnr, bsart, bukrs
       FROM ekko
@@ -1166,16 +1133,6 @@ FORM frm_aejp_prepare.
         AND ebelp = @lt_po_key-ebelp
       INTO CORRESPONDING FIELDS OF TABLE @lt_ekpo.
     SORT lt_ekpo BY ebeln ebelp.
-  ENDIF.
-
-  IF lt_pr_key IS NOT INITIAL.
-    SELECT banfn, bnfpo, lgort
-      FROM eban
-      FOR ALL ENTRIES IN @lt_pr_key
-      WHERE banfn = @lt_pr_key-banfn
-        AND bnfpo = @lt_pr_key-bnfpo
-      INTO CORRESPONDING FIELDS OF TABLE @lt_eban.
-    SORT lt_eban BY banfn bnfpo.
   ENDIF.
 
 * 只认采购计划协议，凭证类型 ZLP。采购订单留在原取数里，不进这张对照。
@@ -1200,44 +1157,6 @@ FORM frm_aejp_prepare.
   ENDLOOP.
   SORT gt_grp BY matnr lifnr werks zjp_ebeln zjp_ebelp.
   DELETE ADJACENT DUPLICATES FROM gt_grp COMPARING matnr lifnr werks.
-
-* 库存地点：先记下这一组第一张有库存地点的凭证，日本 SA 有值时再盖掉。
-  LOOP AT gt_src INTO ls_src.
-    CLEAR lv_lgort.
-    IF ls_src-src_kind = 'PR'.
-      CLEAR ls_eban.
-      READ TABLE lt_eban INTO ls_eban
-        WITH KEY banfn = ls_src-ebeln
-                 bnfpo = ls_src-ebelp
-        BINARY SEARCH.
-      IF sy-subrc = 0.
-        lv_lgort = ls_eban-lgort.
-      ENDIF.
-    ELSE.
-      CLEAR ls_ekpo.
-      READ TABLE lt_ekpo INTO ls_ekpo
-        WITH KEY ebeln = ls_src-ebeln
-                 ebelp = ls_src-ebelp
-        BINARY SEARCH.
-      IF sy-subrc = 0.
-        lv_lgort = ls_ekpo-lgort.
-      ENDIF.
-    ENDIF.
-    CHECK lv_lgort IS NOT INITIAL.
-    READ TABLE lt_lg_first TRANSPORTING NO FIELDS
-      WITH KEY matnr = ls_src-matnr
-               lifnr = ls_src-lifnr
-               werks = ls_src-werks.
-    IF sy-subrc <> 0.
-      CLEAR ls_lg_first.
-      ls_lg_first-matnr = ls_src-matnr.
-      ls_lg_first-lifnr = ls_src-lifnr.
-      ls_lg_first-werks = ls_src-werks.
-      ls_lg_first-zlgort = lv_lgort.
-      APPEND ls_lg_first TO lt_lg_first.
-    ENDIF.
-  ENDLOOP.
-  SORT lt_lg_first BY matnr lifnr werks.
 
   IF gt_grp IS NOT INITIAL.
 * 配置：功能 ZMM0720，键 WERKS，记录号 00000001。后面按公司代码再对工厂、类型、委外 1。
@@ -1440,21 +1359,13 @@ FORM frm_aejp_prepare.
         <fs_grp>-zaejp_ok = 'X'.
       ENDIF.
 
-      CLEAR ls_lg_first.
-      READ TABLE lt_lg_first INTO ls_lg_first
-        WITH KEY matnr = <fs_grp>-matnr
-                 lifnr = <fs_grp>-lifnr
-                 werks = <fs_grp>-werks
-        BINARY SEARCH.
-      IF sy-subrc = 0.
-        <fs_grp>-zlgort = ls_lg_first-zlgort.
-      ENDIF.
+* 库存地点只用日本计划协议行上的。申请和订单不参与。
       CLEAR ls_ekpo.
       READ TABLE lt_ekpo INTO ls_ekpo
         WITH KEY ebeln = <fs_grp>-zjp_ebeln
                  ebelp = <fs_grp>-zjp_ebelp
         BINARY SEARCH.
-      IF sy-subrc = 0 AND ls_ekpo-lgort IS NOT INITIAL.
+      IF sy-subrc = 0.
         <fs_grp>-zlgort = ls_ekpo-lgort.
       ENDIF.
     ENDLOOP.
@@ -1479,16 +1390,6 @@ FORM frm_aejp_prepare.
       <fs_det>-zaejp_lifnr = ls_grp-zaejp_lifnr.
       <fs_det>-zaejp_werks = ls_grp-zaejp_werks.
       <fs_det>-zlgort = ls_grp-zlgort.
-    ELSE.
-      CLEAR ls_lg_first.
-      READ TABLE lt_lg_first INTO ls_lg_first
-        WITH KEY matnr = <fs_det>-matnr
-                 lifnr = <fs_det>-lifnr
-                 werks = <fs_det>-werks
-        BINARY SEARCH.
-      IF sy-subrc = 0.
-        <fs_det>-zlgort = ls_lg_first-zlgort.
-      ENDIF.
     ENDIF.
   ENDLOOP.
 
