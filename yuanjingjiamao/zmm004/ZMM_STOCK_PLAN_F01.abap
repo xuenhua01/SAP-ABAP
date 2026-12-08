@@ -1119,6 +1119,7 @@ FORM frm_aejp_prepare.
 
   CLEAR gt_grp.
 
+* 采购订单和计划协议：凭证号查 EKKO，凭证号加行号查 EKPO。
   LOOP AT gt_src INTO ls_src WHERE src_kind = 'PO'.
     IF ls_src-ebeln IS NOT INITIAL.
       CLEAR ls_doc.
@@ -1135,6 +1136,7 @@ FORM frm_aejp_prepare.
   SORT lt_po_key BY ebeln ebelp.
   DELETE ADJACENT DUPLICATES FROM lt_po_key COMPARING ebeln ebelp.
 
+* 采购申请只取号，后面读 EBAN 的库存地点。申请不参与认计划协议。
   LOOP AT gt_src INTO ls_src WHERE src_kind = 'PR'.
     IF ls_src-ebeln IS NOT INITIAL.
       CLEAR ls_pr_key.
@@ -1146,6 +1148,7 @@ FORM frm_aejp_prepare.
   SORT lt_pr_key BY banfn bnfpo.
   DELETE ADJACENT DUPLICATES FROM lt_pr_key COMPARING banfn bnfpo.
 
+* 抬头取供应商、凭证类型、公司。行项目取工厂、库存地点。申请只取库存地点。
   IF lt_doc IS NOT INITIAL.
     SELECT ebeln, lifnr, bsart, bukrs
       FROM ekko
@@ -1175,13 +1178,15 @@ FORM frm_aejp_prepare.
     SORT lt_eban BY banfn bnfpo.
   ENDIF.
 
-* 同一物料、供应商、工厂只留一张计划协议、一个行号。多出来时按凭证和行号取第一张。
+* 只认采购计划协议，凭证类型 ZLP。采购订单留在原取数里，不进这张对照。
+* 同一物料、供应商、工厂只留一张、一个行号。多出来时按凭证号、行号取第一张。
   LOOP AT gt_src INTO ls_src WHERE src_kind = 'PO'.
     CLEAR ls_ekko.
     READ TABLE lt_ekko INTO ls_ekko
       WITH KEY ebeln = ls_src-ebeln
       BINARY SEARCH.
     CHECK sy-subrc = 0.
+* 原程序勾选采购计划协议时，取数范围就是 ZLP。这里沿用，说明书未单写此类型。
     CHECK ls_ekko-bsart = 'ZLP'.
     CLEAR ls_grp.
     ls_grp-matnr = ls_src-matnr.
@@ -1235,6 +1240,7 @@ FORM frm_aejp_prepare.
   SORT lt_lg_first BY matnr lifnr werks.
 
   IF gt_grp IS NOT INITIAL.
+* 配置：功能 ZMM0720，键 WERKS，记录号 00000001。后面按公司代码再对工厂、类型、委外 1。
     SELECT bukrs, value1, value2, value3
       FROM zcnmmcp01
       WHERE sele_func = 'ZMM0720'
@@ -1242,6 +1248,7 @@ FORM frm_aejp_prepare.
         AND rec_no    = '00000001'
       INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
 
+* 物料和日本 SA 各准备内部号、外部号两套，表里两种存法都能对上。
     LOOP AT gt_grp INTO ls_grp.
       CLEAR ls_matnr.
       ls_matnr-sign = 'I'.
@@ -1288,6 +1295,7 @@ FORM frm_aejp_prepare.
     SORT lr_ly BY low.
     DELETE ADJACENT DUPLICATES FROM lr_ly COMPARING low.
 
+* 委外标识：处理方式 0 或 1，后面按物料取日期、时间最新的一条。
     IF lr_matnr IS NOT INITIAL.
       SELECT matnr, zwwjgbs, zcsrq, zcssj
         FROM zmmt0010
@@ -1308,6 +1316,7 @@ FORM frm_aejp_prepare.
         INTO CORRESPONDING FIELDS OF TABLE @lt_trade.
     ENDIF.
 
+* 来源号是日本 SA，ZSAPNO 是对端生产 SA。转成内部号后再比较。
     LOOP AT lt_trade INTO ls_trade.
       CLEAR: lv_jp_ebeln, lv_jp_ebelp, lv_ae_ebeln, lv_ae_ebelp.
       PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno_ly CHANGING lv_jp_ebeln.
@@ -1324,6 +1333,7 @@ FORM frm_aejp_prepare.
       ls_key-zcssj = ls_trade-zcssj.
       APPEND ls_key TO lt_aejp_key.
     ENDLOOP.
+* 同一张日本 SA 有多条时，留日期、时间最新的一条。
     SORT lt_aejp_key BY src_ebeln src_ebelp zcsrq DESCENDING zcssj DESCENDING.
     LOOP AT lt_aejp_key INTO ls_key.
       READ TABLE lt_best TRANSPORTING NO FIELDS
@@ -1344,6 +1354,7 @@ FORM frm_aejp_prepare.
     SORT lt_ae_po BY ebeln ebelp.
     DELETE ADJACENT DUPLICATES FROM lt_ae_po COMPARING ebeln ebelp.
 
+* 对端抬头和行一次取出。两张都有这条协议才留供应商和工厂。
     IF lt_ae_po IS NOT INITIAL.
       SELECT a~ebeln, a~ebelp, b~lifnr, b~bsart, b~bukrs, a~werks, a~lgort
         FROM ekpo AS a
@@ -1356,6 +1367,7 @@ FORM frm_aejp_prepare.
       SORT lt_ae_ek BY ebeln ebelp.
     ENDIF.
 
+* 回写每一组：最新委外标识、对端协议、配置是否命中、可替换的供应商和工厂、库存地点。
     LOOP AT gt_grp ASSIGNING <fs_grp>.
       CLEAR: lv_best_date, lv_best_time, lv_ww.
       PERFORM frm_aejp_to_matnr USING <fs_grp>-matnr CHANGING lv_matnr.
@@ -1417,6 +1429,7 @@ FORM frm_aejp_prepare.
         ENDIF.
       ENDLOOP.
 
+* 配置命中，并且对端供应商、工厂都有值，才允许发布时替换。
       IF <fs_grp>-zcfg_hit = 'X'
         AND lv_ekko_ok = 'X'
         AND lv_ekpo_ok = 'X'
@@ -1479,6 +1492,7 @@ FORM frm_aejp_prepare.
     ENDIF.
   ENDLOOP.
 
+* 9000 只要库存地点，用来按屏幕条件筛选。委外和对端协议不放到这个屏幕。
   LOOP AT gt_display ASSIGNING <fs_disp>.
     CLEAR ls_det.
     READ TABLE gt_detail INTO ls_det
@@ -1506,12 +1520,14 @@ FORM frm_aejp_prepare.
       <fs_new>-zaejp_werks = ls_det-zaejp_werks.
       <fs_new>-zcfg_hit = ls_det-zcfg_hit.
       <fs_new>-zaejp_ok = ls_det-zaejp_ok.
+* 委外标识为 1，并且对端计划协议有号，9001 这一行涂绿。
       IF <fs_new>-zwwjgbs = '1' AND <fs_new>-aejp_ebeln IS NOT INITIAL.
         <fs_new>-row_color = 'C500'.
       ENDIF.
     ENDIF.
   ENDLOOP.
 
+* 屏幕库存地点有输入才删行。不填就全部留下。
   IF s_lgort[] IS NOT INITIAL.
     DELETE gt_display WHERE zlgort NOT IN s_lgort.
     DELETE gt_new_ver WHERE zlgort NOT IN s_lgort.
@@ -1539,6 +1555,7 @@ FORM frm_aejp_payload CHANGING ct_plan TYPE zsrmtt_plan_data.
 
   FIELD-SYMBOLS <fs_plan> LIKE LINE OF ct_plan.
 
+* 勾选行和发送副本按同样顺序逐条对应。只改副本上的供应商、工厂。
   CLEAR lv_index.
   LOOP AT gt_new_ver INTO ls_new
     WHERE zversion = gs_control-new_ver
@@ -1565,6 +1582,8 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 *& Form frm_aejp_to_ebeln
 *&---------------------------------------------------------------------*
+*& 凭证号去空格后补前导零。空值不转。
+*&---------------------------------------------------------------------*
 FORM frm_aejp_to_ebeln USING iv_in TYPE any
                        CHANGING cv_ebeln TYPE ebeln.
   DATA lv_in TYPE char40.
@@ -1582,6 +1601,8 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 *& Form frm_aejp_to_ebelp
 *&---------------------------------------------------------------------*
+*& 行号去空格后补前导零。空值不转。
+*&---------------------------------------------------------------------*
 FORM frm_aejp_to_ebelp USING iv_in TYPE any
                        CHANGING cv_ebelp TYPE ebelp.
   DATA lv_in TYPE char40.
@@ -1598,6 +1619,8 @@ ENDFORM.
 
 *&---------------------------------------------------------------------*
 *& Form frm_aejp_to_matnr
+*&---------------------------------------------------------------------*
+*& 物料号去空格后补前导零。内表和 ZMMT0010 存法不一致时靠这个对齐。
 *&---------------------------------------------------------------------*
 FORM frm_aejp_to_matnr USING iv_in TYPE any
                        CHANGING cv_matnr TYPE matnr.
