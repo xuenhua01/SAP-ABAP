@@ -2865,11 +2865,12 @@ FORM frm_aejp_prepare.
   CHECK gt_output IS NOT INITIAL.
 
 * 配置对上才走新发送。涂绿不看这张表。
-* 公司代码直接用选择屏幕工厂。
+* 工厂直接用选择屏幕 s_werks，对配置的值1。
   SELECT bukrs, value1, value2, value3
     FROM zcnmmcp01
-*    WHERE sele_func = 'ZMM0720'
-    WHERE bukrs IN @s_werks
+*    WHERE bukrs IN @s_werks
+*      AND sele_func = 'ZMM0720'
+    WHERE value1 IN @s_werks
       AND sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
 *      AND rec_no    = '00000001'
