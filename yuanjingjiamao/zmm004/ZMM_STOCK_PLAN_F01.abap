@@ -1063,7 +1063,8 @@ FORM frm_aejp_prepare.
         lv_ae_ebeln  TYPE ebeln,
         lv_ae_ebelp  TYPE ebelp.
 
-  DATA: lr_matnr   TYPE RANGE OF matnr,
+  DATA: lr_bukrs   TYPE RANGE OF bukrs,
+        lr_matnr   TYPE RANGE OF matnr,
         ls_matnr   LIKE LINE OF lr_matnr,
         lr_ly      TYPE RANGE OF zmmt_trade_auto-zsapno_ly,
         ls_ly      LIKE LINE OF lr_ly,
@@ -1142,10 +1143,19 @@ FORM frm_aejp_prepare.
   SORT gt_grp BY matnr lifnr werks.
 
   IF gt_grp IS NOT INITIAL.
-* 配置：功能 ZMM0720，键 WERKS，记录号 00000001。后面按公司代码再对工厂、类型、委外 1。
+* 配置：功能 ZMM0720，键 WERKS，记录号 1。公司代码用选择屏幕工厂对应的公司。
+    SELECT 'I' AS sign, 'EQ' AS option, bukrs AS low
+      FROM t001w
+      WHERE werks IN @s_werks
+      INTO TABLE @lr_bukrs.
+    SORT lr_bukrs BY low.
+    DELETE ADJACENT DUPLICATES FROM lr_bukrs COMPARING low.
+
     SELECT bukrs, value1, value2, value3
       FROM zcnmmcp01
-      WHERE sele_func = 'ZMM0720'
+*      WHERE sele_func = 'ZMM0720'
+      WHERE bukrs IN @lr_bukrs
+        AND sele_func = 'ZMM0720'
         AND sele_key  = 'WERKS'
 *        AND rec_no    = '00000001'
         AND rec_no    = '1'
