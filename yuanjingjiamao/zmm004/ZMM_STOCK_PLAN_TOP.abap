@@ -94,6 +94,7 @@ TYPES: BEGIN OF ty_cfg,
          value1 TYPE zcnmmcp01-value1,
          value2 TYPE zcnmmcp01-value2,
          value3 TYPE zcnmmcp01-value3,
+         value4 TYPE zcnmmcp01-value4,
        END OF ty_cfg.
 
 TYPES: BEGIN OF ty_plm,

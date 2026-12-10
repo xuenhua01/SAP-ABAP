@@ -285,6 +285,7 @@ TYPES: BEGIN OF ty_cfg,
          value1 TYPE zcnmmcp01-value1,
          value2 TYPE zcnmmcp01-value2,
          value3 TYPE zcnmmcp01-value3,
+         value4 TYPE zcnmmcp01-value4,
        END OF ty_cfg.
 
 TYPES: BEGIN OF ty_plm,
@@ -2822,6 +2823,9 @@ FORM frm_aejp_prepare.
         lv_v1        TYPE string,
         lv_v2        TYPE string,
         lv_v3        TYPE string,
+        lv_v4        TYPE string,
+        lv_lifnr_ext TYPE string,
+        lv_cfg_ext   TYPE string,
         lv_src_ebeln TYPE ebeln,
         lv_src_ebelp TYPE ebelp,
         lv_ly_ebeln  TYPE ebeln,
@@ -2884,7 +2888,8 @@ FORM frm_aejp_prepare.
 
 * 配置对上才走新发送。涂绿不看这张表。
 * 配置对上才走新发送。涂绿不看这张表。
-  SELECT bukrs, value1, value2, value3
+*  SELECT bukrs, value1, value2, value3
+  SELECT bukrs, value1, value2, value3, value4
     FROM zcnmmcp01
 *    WHERE sele_func = 'ZMM0720'
     WHERE bukrs IN @s_werks
@@ -3011,12 +3016,24 @@ FORM frm_aejp_prepare.
       lv_v1 = CONV string( ls_cfg-value1 ).
       lv_v2 = CONV string( ls_cfg-value2 ).
       lv_v3 = CONV string( ls_cfg-value3 ).
+      lv_v4 = CONV string( ls_cfg-value4 ).
       CONDENSE lv_v1 NO-GAPS.
       CONDENSE lv_v2 NO-GAPS.
       CONDENSE lv_v3 NO-GAPS.
+      CONDENSE lv_v4 NO-GAPS.
+* 供应商：配置 VALUE4 和协议供应商都转外部号再比，内外码都能对上。
+      lv_lifnr_ext = |{ <fs_out>-lifnr ALPHA = OUT }|.
+      CONDENSE lv_lifnr_ext NO-GAPS.
+      lv_cfg_ext = |{ lv_v4 ALPHA = OUT }|.
+      CONDENSE lv_cfg_ext NO-GAPS.
+*      IF lv_v1 = <fs_out>-werks
+*        AND lv_v2 = lv_bsart
+*        AND lv_v3 = '1'.
       IF lv_v1 = <fs_out>-werks
         AND lv_v2 = lv_bsart
-        AND lv_v3 = '1'.
+        AND lv_v3 = '1'
+        AND lv_cfg_ext IS NOT INITIAL
+        AND lv_cfg_ext = lv_lifnr_ext.
         <fs_out>-zcfg_hit = 'X'.
         EXIT.
       ENDIF.

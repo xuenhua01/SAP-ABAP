@@ -1075,6 +1075,9 @@ FORM frm_aejp_prepare.
         lv_v1        TYPE char100,
         lv_v2        TYPE char100,
         lv_v3        TYPE char100,
+        lv_v4        TYPE char100,
+        lv_lifnr_ext TYPE char100,
+        lv_cfg_ext   TYPE char100,
         lv_lifnr_ae  TYPE lifnr,
         lv_werks_ae  TYPE werks_d,
         lv_jp_ebeln  TYPE ebeln,
@@ -1162,7 +1165,8 @@ FORM frm_aejp_prepare.
 
   IF gt_grp IS NOT INITIAL.
 * 配置：功能 ZMM0720，键 WERKS，记录号 1。工厂直接用选择屏幕 s_werks。
-    SELECT bukrs, value1, value2, value3
+*    SELECT bukrs, value1, value2, value3
+    SELECT bukrs, value1, value2, value3, value4
       FROM zcnmmcp01
 *      WHERE sele_func = 'ZMM0720'
       WHERE bukrs IN @s_werks
@@ -1338,16 +1342,38 @@ FORM frm_aejp_prepare.
         lv_v1 = ls_cfg-value1.
         lv_v2 = ls_cfg-value2.
         lv_v3 = ls_cfg-value3.
+        lv_v4 = ls_cfg-value4.
         CONDENSE lv_v1 NO-GAPS.
         CONDENSE lv_v2 NO-GAPS.
         CONDENSE lv_v3 NO-GAPS.
+        CONDENSE lv_v4 NO-GAPS.
         lv_werks = <fs_grp>-werks.
         CONDENSE lv_werks NO-GAPS.
         lv_bsart = <fs_grp>-zjp_bsart.
         CONDENSE lv_bsart NO-GAPS.
+* 供应商：配置 VALUE4 和协议供应商都转外部号再比，内外码都能对上。
+        CLEAR lv_lifnr_ext.
+        CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+          EXPORTING
+            input  = <fs_grp>-lifnr
+          IMPORTING
+            output = lv_lifnr_ext.
+        CONDENSE lv_lifnr_ext NO-GAPS.
+        CLEAR lv_cfg_ext.
+        CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
+          EXPORTING
+            input  = lv_v4
+          IMPORTING
+            output = lv_cfg_ext.
+        CONDENSE lv_cfg_ext NO-GAPS.
+*        IF lv_v1 = lv_werks
+*          AND lv_v2 = lv_bsart
+*          AND lv_v3 = '1'.
         IF lv_v1 = lv_werks
           AND lv_v2 = lv_bsart
-          AND lv_v3 = '1'.
+          AND lv_v3 = '1'
+          AND lv_cfg_ext IS NOT INITIAL
+          AND lv_cfg_ext = lv_lifnr_ext.
           <fs_grp>-zcfg_hit = 'X'.
           EXIT.
         ENDIF.
