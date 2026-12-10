@@ -1087,7 +1087,7 @@ FORM frm_aejp_prepare.
 
   DATA: lr_matnr   TYPE RANGE OF matnr,
         ls_matnr   LIKE LINE OF lr_matnr,
-        lr_ly      TYPE RANGE OF zmmt_trade_auto-zsapno_ly,
+        lr_ly      TYPE RANGE OF zmmt_trade_auto-zsapno,
         ls_ly      LIKE LINE OF lr_ly,
         lt_po_key  TYPE STANDARD TABLE OF ty_ekpo_ae,
         ls_po_key  TYPE ty_ekpo_ae,
@@ -1232,6 +1232,7 @@ FORM frm_aejp_prepare.
         INTO CORRESPONDING FIELDS OF TABLE @lt_plm.
     ENDIF.
 
+* 当前凭证是日本 SA。和到货一样：ZSAPNO 对当前，ZSAPNO_LY 是对端。
 * 当前凭证是日本 SA。ZSAPNO_LY 对当前，ZSAPNO 是对端生产 SA。
     IF lr_ly IS NOT INITIAL.
       SELECT zsapno, zsap_line, zsapno_ly, zsap_line_ly, zcsrq, zcssj
@@ -1241,17 +1242,23 @@ FORM frm_aejp_prepare.
 *          AND zsxbj  = ' '
           AND zsxbj  = ''
           AND zstaus = 'S'
-          AND zsapno_ly IN @lr_ly
+*          AND zsapno_ly IN @lr_ly
+          AND zsapno IN @lr_ly
         INTO CORRESPONDING FIELDS OF TABLE @lt_trade.
     ENDIF.
 
+* 和到货一样：ZSAPNO 是当前日本 SA，ZSAPNO_LY 是对端。转成内部号后再比较。
 * 来源号是日本 SA，ZSAPNO 是对端生产 SA。转成内部号后再比较。
     LOOP AT lt_trade INTO ls_trade.
       CLEAR: lv_jp_ebeln, lv_jp_ebelp, lv_ae_ebeln, lv_ae_ebelp.
-      PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno_ly CHANGING lv_jp_ebeln.
-      PERFORM frm_aejp_to_ebelp USING ls_trade-zsap_line_ly CHANGING lv_jp_ebelp.
-      PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno CHANGING lv_ae_ebeln.
-      PERFORM frm_aejp_to_ebelp USING ls_trade-zsap_line CHANGING lv_ae_ebelp.
+*      PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno_ly CHANGING lv_jp_ebeln.
+*      PERFORM frm_aejp_to_ebelp USING ls_trade-zsap_line_ly CHANGING lv_jp_ebelp.
+*      PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno CHANGING lv_ae_ebeln.
+*      PERFORM frm_aejp_to_ebelp USING ls_trade-zsap_line CHANGING lv_ae_ebelp.
+      PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno CHANGING lv_jp_ebeln.
+      PERFORM frm_aejp_to_ebelp USING ls_trade-zsap_line CHANGING lv_jp_ebelp.
+      PERFORM frm_aejp_to_ebeln USING ls_trade-zsapno_ly CHANGING lv_ae_ebeln.
+      PERFORM frm_aejp_to_ebelp USING ls_trade-zsap_line_ly CHANGING lv_ae_ebelp.
       CHECK lv_jp_ebeln IS NOT INITIAL.
       CLEAR ls_key.
       ls_key-src_ebeln = lv_jp_ebeln.
@@ -1416,7 +1423,7 @@ FORM frm_aejp_prepare.
     ENDIF.
   ENDLOOP.
 
-* 9000 只要库存地点，用来按屏幕条件筛选。委外和对端协议不放到这个屏幕。
+* 9000 带库存地点，并按同样条件涂绿。委外和对端协议列仍只在 9001 显示。
   LOOP AT gt_display ASSIGNING <fs_disp>.
     CLEAR ls_det.
     READ TABLE gt_detail INTO ls_det
@@ -1425,9 +1432,14 @@ FORM frm_aejp_prepare.
                werks = <fs_disp>-werks.
     IF sy-subrc = 0.
       <fs_disp>-zlgort = ls_det-zlgort.
+* 委外标识为 1，并且对端计划协议有号，9000 这一行涂绿。
+      IF ls_det-zwwjgbs = '1' AND ls_det-zae_ebeln IS NOT INITIAL.
+        <fs_disp>-row_color = 'C500'.
+      ENDIF.
     ENDIF.
   ENDLOOP.
 
+* 三列和绿色放在 9001。9000 同样涂绿，三列仍不显示。
 * 三列和绿色只放在 9001。9000 只带库存地点，给最后筛选用。
   LOOP AT gt_new_ver ASSIGNING <fs_new>.
     CLEAR ls_det.
@@ -1444,7 +1456,7 @@ FORM frm_aejp_prepare.
       <fs_new>-zaejp_werks = ls_det-zaejp_werks.
       <fs_new>-zcfg_hit = ls_det-zcfg_hit.
       <fs_new>-zaejp_ok = ls_det-zaejp_ok.
-* 委外标识为 1，并且对端计划协议有号，9001 这一行涂绿。
+* 委外标识为 1，并且对端计划协议有号，9001 这一行涂绿。9000 用同一条件。
       IF <fs_new>-zwwjgbs = '1' AND <fs_new>-aejp_ebeln IS NOT INITIAL.
         <fs_new>-row_color = 'C500'.
       ENDIF.
