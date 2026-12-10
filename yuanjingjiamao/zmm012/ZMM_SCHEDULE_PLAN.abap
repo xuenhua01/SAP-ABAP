@@ -2930,7 +2930,8 @@ FORM frm_aejp_prepare.
     FROM zmmt_trade_auto
     WHERE zzcj    = 'B01'
       AND zstep   = '1'
-    AND zsxbj   = ' '
+*    AND zsxbj   = ' '
+    AND zsxbj   = ''
       AND zstaus  = 'S'
     AND zsapno IN @lr_sapno
     INTO CORRESPONDING FIELDS OF TABLE @lt_trade.
