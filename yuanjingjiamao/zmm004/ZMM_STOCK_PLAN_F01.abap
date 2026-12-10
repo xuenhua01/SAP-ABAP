@@ -451,11 +451,21 @@ FORM fcat_9000 USING itab TYPE STANDARD TABLE
   ct_fcat[ fieldname = 'ZWWJGBS' ]-coltext = '委外标识'.
   ct_fcat[ fieldname = 'AEJP_EBELN' ]-coltext = 'AEJP-SA'.
   ct_fcat[ fieldname = 'AEJP_EBELP' ]-coltext = 'AEJP-SA行'.
+* 委外标识两个屏幕都显示。AEJP 两列仍只在 9001。
+*  IF gv_alv_9001 IS INITIAL.
+*    ct_fcat[ fieldname = 'ZWWJGBS' ]-tech = abap_true.
   IF gv_alv_9001 IS INITIAL.
-    ct_fcat[ fieldname = 'ZWWJGBS' ]-tech = abap_true.
     ct_fcat[ fieldname = 'AEJP_EBELN' ]-tech = abap_true.
     ct_fcat[ fieldname = 'AEJP_EBELP' ]-tech = abap_true.
   ENDIF.
+* 委外标识放在工厂后面。
+  DATA lv_werks_pos TYPE lvc_colpos.
+  lv_werks_pos = ct_fcat[ fieldname = 'WERKS' ]-col_pos.
+  LOOP AT ct_fcat ASSIGNING FIELD-SYMBOL(<fs_pos>) WHERE col_pos > lv_werks_pos.
+    <fs_pos>-col_pos = <fs_pos>-col_pos + 1.
+  ENDLOOP.
+  ct_fcat[ fieldname = 'ZWWJGBS' ]-col_pos = lv_werks_pos + 1.
+  ct_fcat[ fieldname = 'ZWWJGBS' ]-tech = abap_false.
 * End of Addition-20251204-AEJP
 
   DATA: lv_week   TYPE scal-week,
@@ -1423,7 +1433,7 @@ FORM frm_aejp_prepare.
     ENDIF.
   ENDLOOP.
 
-* 9000 带库存地点，并按同样条件涂绿。委外和对端协议列仍只在 9001 显示。
+* 9000 带库存地点和委外标识，并按同样条件涂绿。对端协议列仍只在 9001 显示。
   LOOP AT gt_display ASSIGNING <fs_disp>.
     CLEAR ls_det.
     READ TABLE gt_detail INTO ls_det
@@ -1432,6 +1442,7 @@ FORM frm_aejp_prepare.
                werks = <fs_disp>-werks.
     IF sy-subrc = 0.
       <fs_disp>-zlgort = ls_det-zlgort.
+      <fs_disp>-zwwjgbs = ls_det-zwwjgbs.
 * 委外标识为 1，并且对端计划协议有号，9000 这一行涂绿。
       IF ls_det-zwwjgbs = '1' AND ls_det-zae_ebeln IS NOT INITIAL.
         <fs_disp>-row_color = 'C500'.

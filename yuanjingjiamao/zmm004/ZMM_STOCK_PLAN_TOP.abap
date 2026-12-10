@@ -176,7 +176,7 @@ TYPES: BEGIN OF ty_display,
          fd_color  TYPE lvc_t_scol,       " 字段颜色
          style  TYPE lvc_t_styl,  "控制字段可编辑的参数  " add by alice 20240115
 * Begin of Addition-20251204-AEJP
-* 三列在 9001 显示。其余字段给涂绿、发布和库存地点筛选用，不显示。
+* 委外标识两个屏幕都显示。对端协议两列只在 9001。其余字段不显示。
          zwwjgbs     TYPE zmmt0010-zwwjgbs,
          aejp_ebeln  TYPE ebeln,
          aejp_ebelp  TYPE ebelp,
