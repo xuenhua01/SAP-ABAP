@@ -1,7 +1,7 @@
 *&---------------------------------------------------------------------*
 *& 包含               ZCNMMR0035_S01
 *&---------------------------------------------------------------------*
-TABLES: mara.
+TABLES: mara .
 
 SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME.
   PARAMETERS: p_werks TYPE werks_d OBLIGATORY, "动力工厂

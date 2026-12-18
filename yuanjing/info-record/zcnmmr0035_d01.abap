@@ -31,6 +31,7 @@ DATA: gv_plant TYPE werks_d,
       gv_tax   TYPE mwskz,
       gv_mail  TYPE zcnmmcp01-value1,
       gv_ratio TYPE p LENGTH 8 DECIMALS 2,
+      gv_decode TYPE p LENGTH 8 DECIMALS 5, "配置 INDECODE，价格先除这个数
       gv_standqu TYPE norbm, "配置 STANDQU，标准数量 EINE-NORBM
       gv_plandel TYPE plifz, "配置 PLANDEL，计划交货时间
       gv_seq   TYPE zcnmmt0034log-seq,
