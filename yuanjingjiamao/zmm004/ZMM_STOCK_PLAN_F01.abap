@@ -815,6 +815,9 @@ FORM update_db.
       ls_bh_det = CORRESPONDING #( ls_detail ).
       ls_bh_det-zaejp_lifnr = ls_new-zaejp_lifnr.
       ls_bh_det-zaejp_werks = ls_new-zaejp_werks.
+* 明细另写对端 SA 和行。没有对端就空着。汇总不加这两列。
+      ls_bh_det-zaejp_ebeln = ls_detail-zae_ebeln.
+      ls_bh_det-zaejp_ebelp = ls_detail-zae_ebelp.
       APPEND ls_bh_det TO lt_bh_det.
 * End of Addition-20251204-AEJP
     ENDLOOP.
