@@ -2887,26 +2887,14 @@ FORM frm_aejp_prepare.
 
 * 配置对上才走新发送。涂绿不看这张表。
 * 配置对上才走新发送。涂绿不看这张表。
-* 配置字段 bukrs 维护的是工厂。选择屏幕工厂不填时，配置全部读出。
-  IF s_werks[] IS INITIAL.
-    SELECT bukrs, value1, value2, value3, value4
-      FROM zcnmmcp01
-      WHERE sele_func = 'ZMM0720'
-        AND sele_key  = 'WERKS'
-        AND rec_no    = '1'
-      INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
-  ELSE.
 *  SELECT bukrs, value1, value2, value3
   SELECT bukrs, value1, value2, value3, value4
     FROM zcnmmcp01
-*    WHERE sele_func = 'ZMM0720'
     WHERE bukrs IN @s_werks
       AND sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
-*      AND rec_no    = '00000001'
       AND rec_no    = '1'
     INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
-  ENDIF.
 
   LOOP AT gt_output INTO ls_out.
     APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_out-matnr ) TO lr_matnr.
