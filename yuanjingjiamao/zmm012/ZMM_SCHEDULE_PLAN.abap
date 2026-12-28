@@ -2892,11 +2892,8 @@ FORM frm_aejp_prepare.
   SELECT bukrs, value1, value2, value3, value4
     FROM zcnmmcp01
 *    WHERE sele_func = 'ZMM0720'
-*    WHERE bukrs IN @s_werks
-*      AND sele_func = 'ZMM0720'
-*      AND sele_key  = 'WERKS'
-*      AND rec_no    = '1'
-    WHERE sele_func = 'ZMM0720'
+    WHERE bukrs IN @s_werks
+      AND sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
 *      AND rec_no    = '00000001'
       AND rec_no    = '1'
@@ -2933,8 +2930,7 @@ FORM frm_aejp_prepare.
     FROM zmmt_trade_auto
     WHERE zzcj    = 'B01'
       AND zstep   = '1'
-*    AND zsxbj   = ' '
-    AND zsxbj   = ''
+    AND zsxbj   = ' '
       AND zstaus  = 'S'
     AND zsapno IN @lr_sapno
     INTO CORRESPONDING FIELDS OF TABLE @lt_trade.
