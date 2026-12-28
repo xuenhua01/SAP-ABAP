@@ -1177,13 +1177,16 @@ FORM frm_aejp_prepare.
   SORT gt_grp BY matnr lifnr werks.
 
   IF gt_grp IS NOT INITIAL.
-* 配置：功能 ZMM0720，键 WERKS，记录号 1。工厂直接用选择屏幕 s_werks。
+* 配置：功能 ZMM0720，键 WERKS，记录号 1。公司代码按每张协议自己的公司代码对。
 *    SELECT bukrs, value1, value2, value3
     SELECT bukrs, value1, value2, value3, value4
       FROM zcnmmcp01
 *      WHERE sele_func = 'ZMM0720'
-      WHERE bukrs IN @s_werks
-        AND sele_func = 'ZMM0720'
+*      WHERE bukrs IN @s_werks
+*        AND sele_func = 'ZMM0720'
+*        AND sele_key  = 'WERKS'
+*        AND rec_no    = '1'
+      WHERE sele_func = 'ZMM0720'
         AND sele_key  = 'WERKS'
 *        AND rec_no    = '00000001'
         AND rec_no    = '1'

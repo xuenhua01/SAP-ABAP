@@ -2892,8 +2892,11 @@ FORM frm_aejp_prepare.
   SELECT bukrs, value1, value2, value3, value4
     FROM zcnmmcp01
 *    WHERE sele_func = 'ZMM0720'
-    WHERE bukrs IN @s_werks
-      AND sele_func = 'ZMM0720'
+*    WHERE bukrs IN @s_werks
+*      AND sele_func = 'ZMM0720'
+*      AND sele_key  = 'WERKS'
+*      AND rec_no    = '1'
+    WHERE sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
 *      AND rec_no    = '00000001'
       AND rec_no    = '1'
