@@ -1177,6 +1177,15 @@ FORM frm_aejp_prepare.
 
   IF gt_grp IS NOT INITIAL.
 * 配置：功能 ZMM0720，键 WERKS，记录号 1。工厂直接用选择屏幕 s_werks。
+* 选择屏幕工厂不填时，配置全部读出。
+    IF s_werks[] IS INITIAL.
+      SELECT bukrs, value1, value2, value3, value4
+        FROM zcnmmcp01
+        WHERE sele_func = 'ZMM0720'
+          AND sele_key  = 'WERKS'
+          AND rec_no    = '1'
+        INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
+    ELSE.
 *    SELECT bukrs, value1, value2, value3
     SELECT bukrs, value1, value2, value3, value4
       FROM zcnmmcp01
@@ -1185,6 +1194,7 @@ FORM frm_aejp_prepare.
         AND sele_key  = 'WERKS'
         AND rec_no    = '1'
       INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
+    ENDIF.
 
 * 物料和日本 SA 各准备内部号、外部号两套，表里两种存法都能对上。
     LOOP AT gt_grp INTO ls_grp.
