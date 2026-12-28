@@ -1074,8 +1074,7 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 FORM frm_aejp_prepare.
 
-  DATA: lv_bukrs     TYPE bukrs,
-        lv_bsart     TYPE char100,
+  DATA: lv_bsart     TYPE char100,
         lv_werks     TYPE char100,
         lv_matnr     TYPE matnr,
         lv_plm_matnr TYPE matnr,
@@ -1177,16 +1176,27 @@ FORM frm_aejp_prepare.
   SORT gt_grp BY matnr lifnr werks.
 
   IF gt_grp IS NOT INITIAL.
-* 配置：功能 ZMM0720，键 WERKS，记录号 1。
-* 配置按单据公司代码取，不用选择屏幕工厂。
+* 配置：功能 ZMM0720，键 WERKS，记录号 1。工厂直接用选择屏幕 s_werks。
+* 配置字段 bukrs 维护的是工厂。选择屏幕工厂不填时，配置全部读出。
+    IF s_werks[] IS INITIAL.
+      SELECT bukrs, value1, value2, value3, value4
+        FROM zcnmmcp01
+        WHERE sele_func = 'ZMM0720'
+          AND sele_key  = 'WERKS'
+          AND rec_no    = '1'
+        INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
+    ELSE.
 *    SELECT bukrs, value1, value2, value3
     SELECT bukrs, value1, value2, value3, value4
       FROM zcnmmcp01
-      WHERE sele_func = 'ZMM0720'
+*      WHERE sele_func = 'ZMM0720'
+      WHERE bukrs IN @s_werks
+        AND sele_func = 'ZMM0720'
         AND sele_key  = 'WERKS'
 *        AND rec_no    = '00000001'
         AND rec_no    = '1'
       INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
+    ENDIF.
 
 * 物料和日本 SA 各准备内部号、外部号两套，表里两种存法都能对上。
     LOOP AT gt_grp INTO ls_grp.
@@ -1357,8 +1367,8 @@ FORM frm_aejp_prepare.
       ENDIF.
 
       CLEAR <fs_grp>-zcfg_hit.
-      lv_bukrs = <fs_grp>-bukrs.
-      LOOP AT lt_cfg INTO ls_cfg WHERE bukrs = lv_bukrs.
+* 配置 bukrs 按单据工厂对。
+      LOOP AT lt_cfg INTO ls_cfg WHERE bukrs = <fs_grp>-werks.
         lv_v1 = ls_cfg-value1.
         lv_v2 = ls_cfg-value2.
         lv_v3 = ls_cfg-value3.

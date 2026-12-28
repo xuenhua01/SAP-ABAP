@@ -2811,8 +2811,7 @@ ENDFORM.
 *&---------------------------------------------------------------------*
 FORM frm_aejp_prepare.
 
-  DATA: lv_bukrs     TYPE ekko-bukrs,
-        lv_bsart     TYPE ekko-bsart,
+  DATA: lv_bsart     TYPE ekko-bsart,
         lv_matnr     TYPE matnr,
         lv_plm_matnr TYPE matnr,
         lv_best_date TYPE zmmt0010-zcsrq,
@@ -2888,15 +2887,26 @@ FORM frm_aejp_prepare.
 
 * 配置对上才走新发送。涂绿不看这张表。
 * 配置对上才走新发送。涂绿不看这张表。
-* 配置按单据公司代码取，不用选择屏幕工厂。
+* 配置字段 bukrs 维护的是工厂。选择屏幕工厂不填时，配置全部读出。
+  IF s_werks[] IS INITIAL.
+    SELECT bukrs, value1, value2, value3, value4
+      FROM zcnmmcp01
+      WHERE sele_func = 'ZMM0720'
+        AND sele_key  = 'WERKS'
+        AND rec_no    = '1'
+      INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
+  ELSE.
 *  SELECT bukrs, value1, value2, value3
   SELECT bukrs, value1, value2, value3, value4
     FROM zcnmmcp01
-    WHERE sele_func = 'ZMM0720'
+*    WHERE sele_func = 'ZMM0720'
+    WHERE bukrs IN @s_werks
+      AND sele_func = 'ZMM0720'
       AND sele_key  = 'WERKS'
 *      AND rec_no    = '00000001'
       AND rec_no    = '1'
     INTO CORRESPONDING FIELDS OF TABLE @lt_cfg.
+  ENDIF.
 
   LOOP AT gt_output INTO ls_out.
     APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_out-matnr ) TO lr_matnr.
@@ -2995,23 +3005,22 @@ FORM frm_aejp_prepare.
       <fs_out>-line_color = 'C500'.
     ENDIF.
 
-    CLEAR: lv_bukrs, lv_bsart, <fs_out>-zcfg_hit, <fs_out>-aejp_found.
+    CLEAR: lv_bsart, <fs_out>-zcfg_hit, <fs_out>-aejp_found.
     READ TABLE gt_ekko INTO ls_ekko
       WITH TABLE KEY ebeln = <fs_out>-ebeln.
     IF sy-subrc = 0.
-      lv_bukrs = ls_ekko-bukrs.
       lv_bsart = ls_ekko-bsart.
     ELSE.
       READ TABLE gt_ekpo INTO ls_po
         WITH KEY ebeln = <fs_out>-ebeln
                  ebelp = <fs_out>-ebelp.
       IF sy-subrc = 0.
-        lv_bukrs = ls_po-bukrs.
         lv_bsart = ls_po-bsart.
       ENDIF.
     ENDIF.
 
-    LOOP AT lt_cfg INTO ls_cfg WHERE bukrs = lv_bukrs.
+* 配置 bukrs 按单据工厂对。
+    LOOP AT lt_cfg INTO ls_cfg WHERE bukrs = <fs_out>-werks.
       lv_v1 = CONV string( ls_cfg-value1 ).
       lv_v2 = CONV string( ls_cfg-value2 ).
       lv_v3 = CONV string( ls_cfg-value3 ).
